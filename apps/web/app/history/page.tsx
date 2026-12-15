@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { HistoryClient } from "../_instrument/history-client";
+import { HistoryClient } from "@/app/connected";
 
 export const metadata: Metadata = {
   title: "七日研究历史",

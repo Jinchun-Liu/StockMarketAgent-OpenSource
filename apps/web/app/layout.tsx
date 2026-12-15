@@ -4,7 +4,7 @@ import "@fontsource-variable/noto-sans-sc/wght.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./instrument.css";
 
-import { AppShell } from "./_instrument/app-shell";
+import { AppShell } from "@/app/connected";
 
 export const metadata: Metadata = {
   title: {

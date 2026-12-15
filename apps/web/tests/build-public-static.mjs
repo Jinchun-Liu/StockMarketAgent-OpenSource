@@ -83,6 +83,9 @@ if (nextBuild.status !== 0) {
   throw new Error(`PUBLIC_STATIC_NEXT_BUILD_FAILED:${nextBuild.status ?? "signal"}`);
 }
 
+// The private OIDC preview config is copied from public/ by Next. Keep it out
+// of the anonymous archive, then scan every remaining public asset as usual.
+await moveAside(join(outRoot, "runtime-config.json"), "private-preview-config.json");
 const unversionedStaticRoot = join(outRoot, "_next", "static");
 const stagedStaticRoot = join(archiveRoot, "versioned-static");
 const releaseStaticRoot = join(

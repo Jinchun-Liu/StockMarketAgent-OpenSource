@@ -12,11 +12,13 @@
     "validators:generate": "node scripts/generate-public-v12-validators.mjs",
     "validators:check": "node scripts/generate-public-v12-validators.mjs --check",
     "api-types:generate": "NODE_OPTIONS=--require=../../scripts/deny_node_network.cjs openapi-typescript ../../schemas/http/openapi.v1.json --output lib/api/openapi.generated.ts --alphabetize",
-    "api-types:check": "NODE_OPTIONS=--require=../../scripts/deny_node_network.cjs openapi-typescript ../../schemas/http/openapi.v1.json --output lib/api/openapi.generated.ts --alphabetize --check",
+    "api-types:check": "node scripts/check-api-types.mjs",
     "web-boundary:check": "node scripts/check-r2-web-boundary.mjs",
     "test:contracts": "npm run validators:check && npm run api-types:check && npm run web-boundary:check && npm run typecheck && node --no-warnings --experimental-strip-types lib/api/contracts.smoke.ts",
     "test:ui": "node --no-warnings --experimental-strip-types tests/research-presentation.smoke.ts",
-    "test": "npm run test:contracts && npm run test:ui",
+    "test": "npm run test:contracts && npm run test:ui && npm run test:workbench",
+    "test:workbench": "vitest run",
+    "test:workbench:layout": "node --no-warnings --experimental-strip-types tests/workbench-layout.mjs",
     "test:static-data": "node --no-warnings --experimental-strip-types tests/static-provider.smoke.ts",
     "test:e2e:research": "playwright test --config=playwright.research.config.ts",
     "build:public-static:test": "node tests/build-public-static.mjs",
@@ -35,13 +37,19 @@
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^6.10.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "eslint": "^9.22.0",
     "eslint-config-next": "^16.0.0",
+    "jsdom": "^26.1.0",
     "openapi-typescript": "7.13.0",
-    "typescript": "^5.8.0"
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.6"
   },
   "overrides": {
     "postcss": "^8.5.10"

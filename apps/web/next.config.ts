@@ -50,6 +50,9 @@ const nextConfig: NextConfig = {
       }
     : {}),
   turbopack: {
+    ...(publicStaticBuild ? {
+      resolveAlias: { "@/app/connected": "./app/public-snapshot.tsx" },
+    } : {}),
     // Prevent a parent-directory lockfile from expanding the build root.
     root: process.cwd(),
   },

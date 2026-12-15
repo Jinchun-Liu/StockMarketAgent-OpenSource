@@ -74,6 +74,9 @@ function Chrome({ children }: { children: React.ReactNode }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/" && process.env.NEXT_PUBLIC_RUNTIME_MODE !== "PUBLIC_STATIC" &&
+    process.env.NEXT_PUBLIC_RUNTIME_MODE !== "R2_PRIVATE_PREVIEW") return children;
   return (
     <PreviewIdentityProvider>
       <Chrome>{children}</Chrome>

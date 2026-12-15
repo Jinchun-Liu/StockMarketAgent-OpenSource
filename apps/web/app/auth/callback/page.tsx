@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { AuthCallback } from "../../_instrument/auth-callback";
+import { AuthCallback } from "@/app/connected";
 
 export const metadata: Metadata = {
   title: "完成安全登录",

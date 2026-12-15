@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { ResearchClient } from "../_instrument/research-client";
+import { ResearchClient } from "@/app/connected";
 
 export const metadata: Metadata = {
   title: "指定股票深度研究",

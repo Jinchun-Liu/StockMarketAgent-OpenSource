@@ -1,0 +1,95 @@
+.figure {
+  --part0: var(--blue);
+  --part1: var(--muted);
+  --part2: var(--green);
+  --part3: var(--ink);
+  --gain: var(--blue);
+  --loss: var(--muted);
+  container-type: inline-size;
+  margin: 24px 0;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+}
+.figure[data-financial="true"] { --gain: var(--red); --loss: var(--green); }
+.figure figcaption { font-size: 17px; font-weight: 650; }
+.figure small { display: block; margin: 3px 0; font-size: 14px; color: var(--muted); }
+.figure svg { display: block; max-width: 100%; }
+.figure svg [role="button"] { cursor: pointer; }
+.figure svg [role="button"]:is(:focus, :hover) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.figure .up { fill: var(--gain); color: var(--gain); }
+.figure .down { fill: var(--loss); color: var(--loss); }
+.total { fill: var(--ink); }
+.rule, .join, .segment { fill: none; vector-effect: non-scaling-stroke; stroke: var(--muted); }
+.join { stroke-dasharray: 4 3; stroke-width: 1.5; }
+.segment { stroke: var(--blue); stroke-width: 2; }
+.figure .bar, .figure .legend, .figure .delta, .figure .table button {
+  display: grid;
+  margin: 0;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  min-height: 44px;
+  min-width: 44px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.figure button:is(:hover, :focus-visible) { background-color: var(--tint); color: var(--ink); }
+.bars { margin-top: 12px; }
+.figure .bar { grid-template-columns: 30% minmax(0, 1fr) minmax(16%, max-content); }
+.bar svg { width: 100%; height: 100%; min-height: 44px; }
+.figure b { text-align: right; font-weight: 600; }
+.figure .delta, .figure .legend { display: flex; flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--line); }
+.legend span { flex: 1 1 50%; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+.figure .note { display: block; color: var(--muted); font-size: 14px; }
+.plot { width: min(100%, 480px); margin: 12px auto 0; overflow: visible; }
+.plot text { fill: var(--ink); text-anchor: middle; font-size: 13px; font-weight: 500; }
+.ends { display: flex; justify-content: space-between; width: min(100%, 480px); margin: -15px auto 12px; color: var(--muted); }
+.stack { width: 100%; height: 44px; }
+.timeline > div { display: grid; grid-template-columns: 22px minmax(0, 1fr); }
+.timeline svg { height: 100%; }
+.figure .table { margin: 12px 0; border-block: 1px solid var(--line); }
+.figure .table summary { min-height: 44px; padding-block: 10px; color: var(--blue); cursor: pointer; }
+.table > div { max-width: 100%; overflow-x: auto; }
+.figure .table table { width: 100%; margin: 0; font-size: 14px; border-collapse: separate; border-spacing: 0; }
+.table caption { text-align: left; padding: 8px 0; }
+.figure .table :is(th, td) { text-align: right; padding: 7px 12px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.figure .table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.figure .table th:first-child { position: sticky; left: 0; text-align: left; background: var(--surface); z-index: 2; white-space: normal; min-width: 6em; }
+.figure .table button { color: var(--blue); min-width: 44px; }
+.figure .table td button { text-align: right; }
+/* Leave room for subpixel rounding at fractional device scales. */
+@media (max-width: 768px), (any-pointer: coarse) {
+  .figure :is(button, .table button, .table summary) {
+    min-height: 48px;
+    min-width: 48px;
+  }
+}
+@container (max-width: 380px) {
+  .figure .bar { font-size: 14px; gap: 5px; grid-template-columns: 32% minmax(0, 1fr) minmax(17%, max-content); }
+  .figure .bar small { font-size: 13px; }
+}
+@media print {
+  .figure button.bar, .figure .table button { display: grid !important; }
+  .figure button.legend, .figure button.delta { display: flex !important; }
+  .figure { print-color-adjust: exact; }
+  .figure .table summary { display: none; }
+  .figure .table > div { overflow: visible; }
+  .figure .table thead { display: table-header-group; }
+  .figure .table :is(th, td) { white-space: normal; padding: 4px; }
+}

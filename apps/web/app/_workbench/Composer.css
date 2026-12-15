@@ -1,0 +1,79 @@
+.wb .cq {
+  max-width: 976px;
+  margin-inline: auto;
+  padding-block: clamp(24px, 6vh, 72px) 32px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wb .cq h1 { font-size: clamp(25px, 3vw, 32px); margin: 0 0 28px; text-align: center; }
+.wb .cq-input {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 36%, var(--surface));
+  border-radius: 16px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 16px;
+  box-shadow: 0 6px 18px rgb(16 29 48 / .045);
+}
+.wb .cq-input:focus-within { border-color: var(--blue); box-shadow: 0 0 0 2px var(--tint); }
+.wb .cq textarea {
+  display: block; width: 100%; resize: none; max-height: 46vh; min-height: 112px;
+  font-size: 18px; line-height: 1.75; background: transparent; padding: 4px 6px;
+  border: 0; box-shadow: none; outline-offset: 2px; color: var(--ink);
+}
+.wb .cq textarea::placeholder { color: var(--muted); opacity: 1; }
+.wb .cq-input > .row { margin-top: 12px; }
+.wb .cq-tools { gap: 4px; }
+.wb .cq-tools > button:not(.primary), .wb .cq-presets button {
+  color: var(--ink); background: transparent; border: 1px solid transparent; padding: 6px 10px;
+  font-size: 14px; min-height: 44px; min-width: 44px;
+}
+.wb .cq-tools > button:not(.primary):hover, .wb .cq-presets button:hover,
+.wb .cq button[aria-pressed="true"], .wb .cq-tools > button[aria-expanded="true"] {
+  background: var(--tint); color: var(--blue); border-color: var(--blue);
+}
+.wb .cq-spacer { flex: 1; }
+.wb .cq-send { min-width: 92px; min-height: 44px; }
+.wb .cq-send span { font-size: 1.2em; margin-left: 6px; }
+.wb .cq-meta, .wb .cq-meta button, .wb .cq-meta small, .wb .cq-meta label {
+  color: var(--muted); font-size: 13px;
+}
+.wb .cq-meta { margin-block: 6px; }
+.wb .cq-meta label { display: flex; gap: 5px; align-items: center; min-height: 44px; }
+.wb .cq mark { background: var(--tint); color: var(--blue); padding: 3px 6px; border-radius: 4px; }
+.wb .cq-presets { justify-content: center; gap: 6px; margin-block: 24px 10px; }
+.wb .cq-presets button { border-color: var(--line); background: var(--surface); }
+.wb .cq .cq-example { display: block; text-align: center; margin-inline: auto; color: var(--muted); font-size: 14px; }
+.wb .cq-panel {
+  margin-block: 12px; display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: 10px; border-top: 1px solid var(--line); padding-top: 12px;
+}
+.wb .cq-panel input, .wb .cq-scope input, .wb .cq-scope select { max-width: 100%; min-width: 0; }
+.wb .cq-scope > label:not(:has(input[type=checkbox])), .wb .cq-panel label { display: grid; gap: 6px; }
+.wb dialog:has(.cq-method), .wb dialog:has(.cq-scope input[type=datetime-local]) {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 500px);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding-block: 24px calc(24px + env(safe-area-inset-bottom));
+  padding-inline: clamp(16px, 3vw, 32px);
+  border-radius: 0;
+  overflow-y: auto;
+}
+.wb .cq-scope > .cq-method { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.wb .cq [role=alert] { color: var(--red); }
+@media (max-width: 767px) {
+  .wb .cq { padding-block: 18px; }
+  .wb .cq h1 { margin-bottom: 20px; }
+  .wb .cq-input { padding: 10px; }
+  .wb .cq textarea { font-size: 16px; }
+  .wb .cq-tools > button:not(.primary) { padding-inline: 5px; }
+  .wb .cq-spacer { display: none; }
+  .wb .cq-send { margin-left: auto; min-width: 78px; }
+  .wb .cq-meta { gap: 0 8px; }
+  .wb .cq-presets { margin-top: 12px; justify-content: flex-start; }
+  .wb .cq .cq-example { text-align: left; }
+}

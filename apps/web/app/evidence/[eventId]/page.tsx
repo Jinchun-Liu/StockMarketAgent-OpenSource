@@ -1,4 +1,4 @@
-import { LegacyRoute } from "../../_instrument/legacy-route";
+import { LegacyRoute } from "@/app/connected";
 
 export async function generateStaticParams(): Promise<Array<{ eventId: string }>> {
   return [{ eventId: "__runtime__" }];

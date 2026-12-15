@@ -1,0 +1,434 @@
+.wb {
+  --paper: #fafaf7;
+  --surface: #fff;
+  --ink: #172330;
+  --muted: #526174;
+  --line: #ccd3dc;
+  --blue: #1755ac;
+  --tint: #e8f0fc;
+  --red: #ab3027;
+  --green: #126644;
+  color-scheme: light;
+  min-height: 100dvh;
+  font:
+    400 16px/1.7 "PingFang SC",
+    "Noto Sans SC Variable",
+    "Noto Sans SC",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: var(--paper);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.wb[data-theme="dark"] {
+  --paper: #151b24;
+  --surface: #1e2733;
+  --ink: #f2f4fa;
+  --muted: #b5c2d4;
+  --line: #47576b;
+  --blue: #94c3ff;
+  --tint: #263e5b;
+  --red: #ffada4;
+  --green: #76dcb6;
+  color-scheme: dark;
+}
+.wb :where(h1, h2, h3, p, dd, figure) {
+  margin: 0;
+}
+.wb :where(h1, h2, h3) {
+  font-weight: 650;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.wb h1 {
+  font-size: 30px;
+}
+.wb h2 {
+  font-size: 23px;
+}
+.wb :where(small, footer) {
+  color: var(--muted);
+  font-size: 14px;
+}
+.wb :where(a) {
+  color: var(--blue);
+  text-decoration: none;
+}
+.wb a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.wb :where(button, input, textarea, select) {
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+  accent-color: var(--blue);
+}
+.wb :where(textarea) {
+  width: 100%;
+  resize: vertical;
+}
+.wb :where(input[type="checkbox"], input[type="radio"]) {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+.wb :where(button, summary) {
+  cursor: pointer;
+}
+.wb button.quiet {
+  background: transparent;
+  border-color: transparent;
+}
+.wb button:enabled:hover,
+.wb button[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.wb button.primary {
+  background: var(--blue);
+  color: var(--paper);
+  border-color: var(--blue);
+  font-weight: 600;
+}
+.wb button.primary:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.wb button:disabled {
+  opacity: 0.56;
+  cursor: default;
+}
+.wb :focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.wb :where([role="alert"], .wb-danger) {
+  color: var(--red);
+}
+.wb :where(dialog) {
+  width: min(570px, calc(100% - 32px));
+  max-width: 100%;
+  max-height: 90dvh;
+  color: var(--ink);
+  background: var(--surface);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: auto;
+}
+.wb dialog::backdrop {
+  background: rgb(11 19 30 / 0.42);
+}
+.wb dialog > .wb-between:first-child {
+  margin-bottom: 18px;
+}
+.wb .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wb .stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.wb .wb-between {
+  justify-content: space-between;
+}
+.wb .wb-badges span {
+  display: inline-block;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 13px;
+}
+.wb button:disabled.primary {
+  background: var(--tint);
+  color: var(--muted);
+  border-color: var(--line);
+  opacity: 1;
+}
+.wb .wb-badges span:first-child {
+  background: var(--tint);
+  color: var(--blue);
+  border-color: transparent;
+}
+.wb-skip {
+  position: fixed;
+  top: -100px;
+  left: 8px;
+  background: var(--paper);
+  z-index: 20;
+  padding: 12px;
+}
+.wb-skip:focus {
+  top: 8px;
+}
+.wb-header {
+  display: flex;
+  align-items: center;
+  padding: 0 4vw;
+  gap: 5vw;
+  min-height: 72px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.wb-header a {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 15px;
+}
+.wb-header .wb-brand {
+  color: var(--ink);
+  font:
+    650 20px/1 "IBM Plex Sans Variable",
+    sans-serif;
+  letter-spacing: -0.65px;
+  gap: 9px;
+}
+.wb-brand svg {
+  color: var(--blue);
+}
+.wb-header nav {
+  display: flex;
+  gap: clamp(16px, 2.6vw, 44px);
+}
+.wb-header nav a {
+  min-height: 71px;
+  border-bottom: 3px solid transparent;
+  padding-top: 3px;
+}
+.wb-header nav a[aria-current] {
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 650;
+}
+.wb-header .wb-account {
+  margin-left: auto;
+  flex-wrap: nowrap;
+}
+.wb-account a {
+  max-width: 14vw;
+  overflow: hidden;
+  display: block;
+  text-overflow: ellipsis;
+}
+.wb-account button {
+  display: grid;
+  place-items: center;
+}
+.wb-home,
+.wb-page {
+  width: min(100% - 64px, 976px);
+  margin: auto;
+  padding: 52px 0 72px;
+}
+.wb-home footer {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.wb-entry,
+.wb-resume {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding: 24px 0;
+}
+.wb-resume small {
+  margin-right: 24px;
+}
+.wb-question {
+  font-size: 19px;
+  font-weight: 600;
+}
+.wb-form label {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 155px;
+}
+.wb-review {
+  border-left: 3px solid var(--blue);
+  padding-left: 18px;
+}
+.wb-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.wb-columns dt {
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.wb-study {
+  height: calc(100dvh - 72px);
+  display: grid;
+  grid-template-columns: minmax(336px, 31%) minmax(0, 1fr);
+}
+.wb-dialogue,
+.wb-results {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 32px clamp(24px, 3vw, 48px) 64px;
+}
+.wb-dialogue {
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+.wb-dialogue h1 {
+  font-size: 22px;
+}
+.wb-dialogue progress {
+  width: 100%;
+  height: 10px;
+  display: block;
+  accent-color: var(--blue);
+  margin: 8px 0;
+}
+.wb .wb-segment {
+  display: none;
+}
+@media (max-width: 940px) {
+  .wb-header {
+    padding: 0 16px;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .wb-header .wb-account {
+    gap: 0;
+  }
+  .wb-account a {
+    max-width: 22vw;
+    font-size: 13px;
+  }
+  .wb-header nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .wb-header nav a {
+    font-size: 14px;
+    min-height: 44px;
+  }
+  .wb-header {
+    row-gap: 0;
+    min-height: 96px;
+  }
+  .wb-study {
+    height: calc(100dvh - 96px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .wb .wb-segment {
+    display: flex;
+    padding: 10px 16px;
+  }
+  .wb-segment button {
+    flex: 1;
+  }
+  .wb-dialogue,
+  .wb-results {
+    grid-area: 2/1;
+    padding: 16px 16px calc(36px + env(safe-area-inset-bottom));
+    border: 0;
+  }
+  .wb-study[data-results="true"] .wb-dialogue,
+  .wb-study[data-results="false"] .wb-results {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .wb-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb :where(button, select, input:not([type="checkbox"], [type="radio"]), summary) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .wb :where(input, textarea, select) {
+    font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  .wb-home,
+  .wb-page {
+    width: calc(100% - 32px);
+    padding: 24px 0 48px;
+  }
+  .wb-header .wb-brand {
+    font-size: 17px;
+    gap: 5px;
+  }
+  .wb-header .wb-brand svg {
+    width: 23px;
+  }
+  .wb h1 {
+    font-size: 25px;
+  }
+  .wb h2 {
+    font-size: 20px;
+  }
+  .wb-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb :where(dialog) {
+    padding: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .wb-account a {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.wb) {
+    scroll-behavior: auto;
+  }
+  .wb * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@page {
+  size: A4;
+  margin: 18mm;
+}
+@media print {
+  .wb-header,
+  .wb-dialogue,
+  .wb .wb-segment,
+  .wb button {
+    display: none !important;
+  }
+  .wb .wb-study,
+  .wb .wb-results {
+    display: block;
+    visibility: visible !important;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+  }
+  .wb :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+  .wb thead {
+    display: table-header-group;
+  }
+  .wb figure {
+    break-inside: avoid;
+  }
+}

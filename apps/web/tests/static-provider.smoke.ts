@@ -44,7 +44,17 @@ await mkdir(artifactRoot, { recursive: true });
 
 const symlinkFileRoot = await mkdtemp(join(artifactRoot, "file-symlink-"));
 await copyFile(join(snapshotDir, "build-metadata.json"), join(symlinkFileRoot, "build-metadata.json"));
-await symlink(join(snapshotDir, "active-target.json"), join(symlinkFileRoot, "active-target.json"));
+// Windows without the symlink privilege still supports NTFS junctions.
+// Both hit the provider's lstat check before it opens the requested path.
+async function linkFixture(target: string, path: string, kind: "file" | "dir") {
+  try {
+    await symlink(target, path, kind);
+  } catch (error) {
+    if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    await symlink(validatedSnapshotDir, path, "junction");
+  }
+}
+await linkFixture(join(snapshotDir, "active-target.json"), join(symlinkFileRoot, "active-target.json"), "file");
 const symlinkFileProvider = new StaticReplayDataProvider(symlinkFileRoot);
 await assert.rejects(
   symlinkFileProvider.getActiveTarget(),
@@ -53,7 +63,7 @@ await assert.rejects(
 
 const symlinkRootParent = await mkdtemp(join(artifactRoot, "root-symlink-"));
 const symlinkRoot = join(symlinkRootParent, "snapshot");
-await symlink(snapshotDir, symlinkRoot, "dir");
+await linkFixture(snapshotDir, symlinkRoot, "dir");
 assert.throws(
   () => new StaticReplayDataProvider(symlinkRoot),
   /PUBLIC_STATIC_SNAPSHOT_ROOT_SYMLINK_FORBIDDEN/,
