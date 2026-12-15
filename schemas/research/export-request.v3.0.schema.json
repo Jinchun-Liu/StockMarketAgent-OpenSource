@@ -1,0 +1,40 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/export-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "export_kind": {
+      "enum": [
+        "one_page_pdf",
+        "full_report_pdf"
+      ],
+      "title": "Export Kind",
+      "type": "string"
+    },
+    "preview_only": {
+      "title": "Preview Only",
+      "type": "boolean"
+    },
+    "report_version": {
+      "exclusiveMinimum": 0,
+      "title": "Report Version",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "report_version",
+    "export_kind",
+    "preview_only"
+  ],
+  "title": "ExportRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ExportRequestV3",
+  "x-schema-version": "3.0"
+}

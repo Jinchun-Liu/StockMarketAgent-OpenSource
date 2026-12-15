@@ -1,4 +1,4 @@
-"""Thin Celery adapters for the fixture-driven R1 task boundary."""
+"""Celery adapters for the versioned application task boundaries."""
 
 import asyncio
 import hashlib
@@ -100,6 +100,7 @@ from stock_assistant.contracts.research import (
     effective_research_cutoff_mode,
     parse_research_generate_request,
 )
+from stock_assistant.contracts.research_v3 import ResearchJobResultV3, ResearchJobV3
 from stock_assistant.contracts.storage import (
     ObjectAttribute,
     ObjectDeleteRequest,
@@ -225,6 +226,7 @@ from stock_assistant.platform.sources.research_preview_runner import (
 )
 from stock_assistant.ports.infrastructure import ObjectStorePort
 from stock_assistant.ports.intelligence import LLMProviderError, LLMProviderPort
+from stock_assistant.ports.research_v3 import ResearchWorkerV3Port
 
 WireRequest = dict[str, JsonValue]
 WireResult = dict[str, JsonValue]
@@ -2105,3 +2107,42 @@ def quote_snapshot() -> WireResult:
 @celery_app.task(name=TASK_NAMES["postmarket_outcome"])
 def postmarket_outcome() -> WireResult:
     return _wire(_raise_disabled("postmarket_outcome", "R6"))
+
+
+def bind_research_worker_v3(worker: ResearchWorkerV3Port) -> None:
+    """Install the process-local application service during Celery worker startup."""
+    celery_app.research_worker_v3 = worker
+
+
+def _research_worker_v3() -> ResearchWorkerV3Port:
+    worker: ResearchWorkerV3Port | None = getattr(celery_app, "research_worker_v3", None)
+    if worker is None:
+        raise ApplicationError(ErrorCode.DEPENDENCY_UNAVAILABLE, "RESEARCH_V3_WORKER_UNAVAILABLE")
+    return worker
+
+
+def _job_result_v3(job: ResearchJobV3, result: ResearchJobResultV3) -> WireResult:
+    validated = ResearchJobResultV3.model_validate(result)
+    if validated.job_id != job.job_id:
+        raise ApplicationError(ErrorCode.CONFLICT, "RESEARCH_V3_JOB_MISMATCH")
+    return _wire(validated)
+
+
+@celery_app.task(name=TASK_NAMES["research_v3_execute_run"])
+def research_v3_execute_run(request: ResearchJobV3 | WireRequest) -> WireResult:
+    job = ResearchJobV3.model_validate(request)
+    if job.run_id is None or job.lease_epoch is None:
+        raise ApplicationError(ErrorCode.VALIDATION_ERROR, "RUN_ID_AND_LEASE_REQUIRED")
+    return _job_result_v3(job, _research_worker_v3().execute_run(job))
+
+
+@celery_app.task(name=TASK_NAMES["research_v3_verify_due_hypotheses"])
+def research_v3_verify_due_hypotheses(request: ResearchJobV3 | WireRequest) -> WireResult:
+    job = ResearchJobV3.model_validate(request)
+    return _job_result_v3(job, _research_worker_v3().verify_due_hypotheses(job))
+
+
+@celery_app.task(name=TASK_NAMES["research_v3_purge_expired_assets"])
+def research_v3_purge_expired_assets(request: ResearchJobV3 | WireRequest) -> WireResult:
+    job = ResearchJobV3.model_validate(request)
+    return _job_result_v3(job, _research_worker_v3().purge_expired_assets(job))

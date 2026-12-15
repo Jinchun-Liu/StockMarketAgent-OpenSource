@@ -1,0 +1,88 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/plugin-status.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "failure_reason": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Failure Reason"
+    },
+    "last_call_status": {
+      "enum": [
+        "never",
+        "succeeded",
+        "failed",
+        "blocked"
+      ],
+      "title": "Last Call Status",
+      "type": "string"
+    },
+    "plugin_id": {
+      "enum": [
+        "instrument-directory",
+        "filings-disclosures",
+        "financials-market",
+        "material-reader",
+        "governed-web",
+        "calc-visualization",
+        "history-hypotheses",
+        "report-delivery"
+      ],
+      "title": "Plugin Id",
+      "type": "string"
+    },
+    "purpose": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Purpose",
+      "type": "string"
+    },
+    "reference_cost_units": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Reference Cost Units",
+      "type": "string"
+    },
+    "required_data": {
+      "items": {
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Required Data",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "plugin_id",
+    "purpose",
+    "required_data",
+    "reference_cost_units",
+    "last_call_status",
+    "enabled"
+  ],
+  "title": "PluginStatusV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.PluginStatusV3",
+  "x-schema-version": "3.0"
+}

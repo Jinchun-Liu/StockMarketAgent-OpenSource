@@ -1,0 +1,54 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/transcription-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "audio_base64": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audio Base64"
+    },
+    "duration_seconds": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Duration Seconds",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "test_frame": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Test Frame"
+    }
+  },
+  "required": [
+    "schema_version",
+    "duration_seconds"
+  ],
+  "title": "TranscriptionRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.TranscriptionRequestV3",
+  "x-schema-version": "3.0"
+}

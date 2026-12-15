@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "TranscriptionHighlightV3": {
+      "additionalProperties": false,
+      "properties": {
+        "alternatives": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Alternatives",
+          "type": "array"
+        },
+        "end": {
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "entity",
+            "ticker",
+            "period",
+            "unit"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "start",
+        "end",
+        "text"
+      ],
+      "title": "TranscriptionHighlightV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/transcription-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "elapsed_ms": {
+      "minimum": 0,
+      "title": "Elapsed Ms",
+      "type": "integer"
+    },
+    "highlights": {
+      "items": {
+        "$ref": "#/$defs/TranscriptionHighlightV3"
+      },
+      "title": "Highlights",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "text": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "text",
+    "elapsed_ms",
+    "highlights"
+  ],
+  "title": "TranscriptionResultV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.TranscriptionResultV3",
+  "x-schema-version": "3.0"
+}

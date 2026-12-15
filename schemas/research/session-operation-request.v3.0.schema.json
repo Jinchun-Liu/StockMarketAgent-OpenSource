@@ -1,0 +1,126 @@
+{
+  "$defs": {
+    "ResearchSubjectRefV3": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Display Name",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "instrument",
+            "industry",
+            "macro"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "ref",
+        "display_name"
+      ],
+      "title": "ResearchSubjectRefV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/session-operation-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "as_of": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "As Of"
+    },
+    "expected_directive_version": {
+      "exclusiveMinimum": 0,
+      "title": "Expected Directive Version",
+      "type": "integer"
+    },
+    "instruction": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Instruction"
+    },
+    "operation": {
+      "enum": [
+        "supplement",
+        "pause",
+        "resume",
+        "finish_with_current",
+        "cancel",
+        "retry",
+        "fork_scope"
+      ],
+      "title": "Operation",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "subjects": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/ResearchSubjectRefV3"
+          },
+          "maxItems": 3,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Subjects"
+    }
+  },
+  "required": [
+    "schema_version",
+    "operation",
+    "expected_directive_version"
+  ],
+  "title": "SessionOperationRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.SessionOperationRequestV3",
+  "x-schema-version": "3.0"
+}

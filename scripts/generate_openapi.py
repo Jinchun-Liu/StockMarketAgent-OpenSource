@@ -38,6 +38,9 @@ REDOCLY_FILENAMES: Final = (
 )
 
 ISOLATED_ENV: Final[dict[str, str]] = {
+    # Windows requires SystemRoot to import asyncio's Winsock provider.
+    **({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
+    "PYTHONUTF8": "1",
     "APP_ENV": "test",
     "APP_NAME": "StockMarketAgent",
     "APP_VERSION": "0.1.0",
@@ -185,6 +188,12 @@ def _merge_public_static_document_schemas(document: dict[str, object]) -> None:
 
 
 def _render_in_child() -> int:
+    if os.name == "nt":
+        # Cache local platform metadata before the audit hook. Windows' uname()
+        # uses socket.gethostname even when only the CPU architecture is requested.
+        import platform
+
+        platform.uname()
     sys.addaudithook(_deny_network_audit)
     from apps.api.main import app
 
@@ -205,7 +214,7 @@ def render_openapi() -> str:
                 env=ISOLATED_ENV,
                 check=False,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 timeout=RENDER_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired as exc:
@@ -243,7 +252,7 @@ def write_snapshot(path: Path = OUTPUT_PATH) -> None:
     """Write the deterministic OpenAPI snapshot."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_openapi(), encoding="utf-8")
+    path.write_text(render_openapi(), encoding="utf-8", newline="\n")
     print(f"generated {path.relative_to(PROJECT_ROOT)}")
 
 

@@ -1,0 +1,97 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/export-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "download_url": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Download Url"
+    },
+    "estimated_pages": {
+      "exclusiveMinimum": 0,
+      "title": "Estimated Pages",
+      "type": "integer"
+    },
+    "evidence_appendix": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Evidence Appendix",
+      "type": "array"
+    },
+    "export_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Export Id"
+    },
+    "export_kind": {
+      "enum": [
+        "one_page_pdf",
+        "full_report_pdf"
+      ],
+      "title": "Export Kind",
+      "type": "string"
+    },
+    "preview_only": {
+      "title": "Preview Only",
+      "type": "boolean"
+    },
+    "report_version": {
+      "exclusiveMinimum": 0,
+      "title": "Report Version",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "scope": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Scope",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "report_version",
+    "export_kind",
+    "preview_only",
+    "as_of",
+    "scope",
+    "estimated_pages",
+    "evidence_appendix"
+  ],
+  "title": "ExportResultV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ExportResultV3",
+  "x-schema-version": "3.0"
+}

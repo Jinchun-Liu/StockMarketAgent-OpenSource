@@ -82,6 +82,11 @@ from stock_assistant.ports.persistence import (
 from stock_assistant.ports.policies import PolicyMatchingPort, PolicySearchPort
 from stock_assistant.ports.quality import ContentQualityPort
 from stock_assistant.ports.research import ResearchRepositoryPort
+from stock_assistant.ports.research_v3 import (
+    ResearchPersistenceV3Port,
+    ResearchWorkbenchV3Port,
+    ResearchWorkerV3Port,
+)
 from stock_assistant.ports.scheduling import JobDispatcherPort, SchedulerPort
 from stock_assistant.ports.sectors import (
     FairSectorRotationPort,
@@ -151,8 +156,11 @@ __all__ = [
     "QuantitativeForecastPort",
     "RedactionPort",
     "RerankerPort",
+    "ResearchPersistenceV3Port",
     "ResearchRepositoryPort",
     "ResearchWebRetrievalReceiptRepositoryPort",
+    "ResearchWorkbenchV3Port",
+    "ResearchWorkerV3Port",
     "RightsPolicyPort",
     "SchedulerPort",
     "SecretProviderPort",

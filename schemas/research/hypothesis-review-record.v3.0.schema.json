@@ -1,0 +1,171 @@
+{
+  "$defs": {
+    "PostMortemFourColumnV3": {
+      "additionalProperties": false,
+      "properties": {
+        "new_disclosures": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "New Disclosures",
+          "type": "string"
+        },
+        "prior_basis": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Prior Basis",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "still_unknown": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Still Unknown",
+          "type": "string"
+        },
+        "what_changed": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "What Changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "prior_basis",
+        "new_disclosures",
+        "what_changed",
+        "still_unknown"
+      ],
+      "title": "PostMortemFourColumnV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/hypothesis-review-record.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "brier_error": {
+      "anyOf": [
+        {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Brier Error"
+    },
+    "change_reason": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Change Reason"
+    },
+    "error_attribution": {
+      "anyOf": [
+        {
+          "enum": [
+            "data_omission",
+            "scope_misread",
+            "logic_flaw",
+            "regime_change",
+            "calibration_drift",
+            "unattributable"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Attribution"
+    },
+    "evidence_ids": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Evidence Ids",
+      "type": "array"
+    },
+    "hypothesis_id": {
+      "format": "uuid",
+      "title": "Hypothesis Id",
+      "type": "string"
+    },
+    "post_mortem": {
+      "$ref": "#/$defs/PostMortemFourColumnV3"
+    },
+    "review_id": {
+      "format": "uuid",
+      "title": "Review Id",
+      "type": "string"
+    },
+    "reviewed_at": {
+      "format": "date-time",
+      "title": "Reviewed At",
+      "type": "string"
+    },
+    "rule_version": {
+      "exclusiveMinimum": 0,
+      "title": "Rule Version",
+      "type": "integer"
+    },
+    "ruling": {
+      "enum": [
+        "satisfied",
+        "unsatisfied",
+        "needs_supplement",
+        "not_applicable"
+      ],
+      "title": "Ruling",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_revision_hash": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Source Revision Hash",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "review_id",
+    "hypothesis_id",
+    "rule_version",
+    "source_revision_hash",
+    "reviewed_at",
+    "ruling",
+    "post_mortem",
+    "evidence_ids"
+  ],
+  "title": "HypothesisReviewRecordV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.HypothesisReviewRecordV3",
+  "x-schema-version": "3.0"
+}

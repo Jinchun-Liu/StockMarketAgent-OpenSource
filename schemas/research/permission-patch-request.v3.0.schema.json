@@ -1,0 +1,81 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/permission-patch-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "allow_external_model_export": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Allow External Model Export"
+    },
+    "allow_governed_web": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Allow Governed Web"
+    },
+    "allow_raw_disclosure_text": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Allow Raw Disclosure Text"
+    },
+    "enabled_plugin_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "instrument-directory",
+              "filings-disclosures",
+              "financials-market",
+              "material-reader",
+              "governed-web",
+              "calc-visualization",
+              "history-hypotheses",
+              "report-delivery"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Enabled Plugin Ids"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version"
+  ],
+  "title": "V3PermissionPatchRequest",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.V3PermissionPatchRequest",
+  "x-schema-version": "3.0"
+}

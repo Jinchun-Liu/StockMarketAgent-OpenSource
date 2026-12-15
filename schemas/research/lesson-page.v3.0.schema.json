@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "LessonCandidateV3": {
+      "additionalProperties": false,
+      "properties": {
+        "evaluation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LessonEvaluationReceiptV3"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hypothesis_id": {
+          "format": "uuid",
+          "title": "Hypothesis Id",
+          "type": "string"
+        },
+        "lesson_id": {
+          "format": "uuid",
+          "title": "Lesson Id",
+          "type": "string"
+        },
+        "recommendation": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Recommendation",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "default": "candidate",
+          "enum": [
+            "candidate",
+            "verified_disabled",
+            "enabled",
+            "revoked"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "trigger_condition": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Trigger Condition",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "lesson_id",
+        "hypothesis_id",
+        "trigger_condition",
+        "recommendation",
+        "version"
+      ],
+      "title": "LessonCandidateV3",
+      "type": "object"
+    },
+    "LessonEvaluationReceiptV3": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_delta_units": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Cost Delta Units",
+          "type": "string"
+        },
+        "evaluated_at": {
+          "format": "date-time",
+          "title": "Evaluated At",
+          "type": "string"
+        },
+        "evidence_support_delta": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Evidence Support Delta",
+          "type": "string"
+        },
+        "holdout_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Holdout Id",
+          "type": "string"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "refusal_rate_delta": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Refusal Rate Delta",
+          "type": "string"
+        },
+        "repeated_errors_after": {
+          "minimum": 0,
+          "title": "Repeated Errors After",
+          "type": "integer"
+        },
+        "repeated_errors_before": {
+          "minimum": 0,
+          "title": "Repeated Errors Before",
+          "type": "integer"
+        },
+        "sample_size": {
+          "exclusiveMinimum": 0,
+          "title": "Sample Size",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "evaluated_at",
+        "holdout_id",
+        "sample_size",
+        "repeated_errors_before",
+        "repeated_errors_after",
+        "evidence_support_delta",
+        "refusal_rate_delta",
+        "cost_delta_units",
+        "passed"
+      ],
+      "title": "LessonEvaluationReceiptV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/lesson-page.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/LessonCandidateV3"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "items"
+  ],
+  "title": "LessonPageV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.LessonPageV3",
+  "x-schema-version": "3.0"
+}

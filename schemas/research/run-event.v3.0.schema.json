@@ -1,0 +1,111 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/run-event.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "evidence_ids": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Evidence Ids",
+      "type": "array"
+    },
+    "execution_status": {
+      "anyOf": [
+        {
+          "enum": [
+            "queued",
+            "running",
+            "paused",
+            "succeeded",
+            "cancelled",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Execution Status"
+    },
+    "kind": {
+      "enum": [
+        "queued",
+        "status_changed",
+        "directive_changed",
+        "tool_started",
+        "tool_completed",
+        "tool_failed",
+        "finding_verified",
+        "budget_warning",
+        "report_published",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "seq": {
+      "exclusiveMinimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Summary",
+      "type": "string"
+    },
+    "tool_result_refs": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Tool Result Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "session_id",
+    "run_id",
+    "seq",
+    "kind",
+    "occurred_at",
+    "summary"
+  ],
+  "title": "RunEventV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.RunEventV3",
+  "x-schema-version": "3.0"
+}

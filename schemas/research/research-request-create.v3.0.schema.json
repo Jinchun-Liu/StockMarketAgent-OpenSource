@@ -1,0 +1,285 @@
+{
+  "$defs": {
+    "MethodPreferencesV3": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_enabled": {
+          "default": true,
+          "title": "Auto Enabled",
+          "type": "boolean"
+        },
+        "excluded": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Excluded",
+          "type": "array"
+        },
+        "required": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Required",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version"
+      ],
+      "title": "MethodPreferencesV3",
+      "type": "object"
+    },
+    "OutputPreferenceV3": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "const": "zh-CN",
+          "default": "zh-CN",
+          "title": "Language",
+          "type": "string"
+        },
+        "layout": {
+          "default": "one_page",
+          "enum": [
+            "one_page",
+            "full",
+            "comparison_table"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "style": {
+          "default": "plain",
+          "enum": [
+            "plain",
+            "professional"
+          ],
+          "title": "Style",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version"
+      ],
+      "title": "OutputPreferenceV3",
+      "type": "object"
+    },
+    "ResearchSubjectRefV3": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Display Name",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "instrument",
+            "industry",
+            "macro"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "ref",
+        "display_name"
+      ],
+      "title": "ResearchSubjectRefV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/research-request-create.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "allowed_sources": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Allowed Sources",
+      "type": "array"
+    },
+    "as_of": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "As Of"
+    },
+    "budget_limit_units": {
+      "anyOf": [
+        {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Budget Limit Units"
+    },
+    "conflict_resolution": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Conflict Resolution"
+    },
+    "depth": {
+      "default": "standard",
+      "enum": [
+        "quick",
+        "standard",
+        "deep"
+      ],
+      "title": "Depth",
+      "type": "string"
+    },
+    "execution_mode_preference": {
+      "default": "auto",
+      "enum": [
+        "auto",
+        "offline_deterministic",
+        "live_astra"
+      ],
+      "title": "Execution Mode Preference",
+      "type": "string"
+    },
+    "material_refs": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Material Refs",
+      "type": "array"
+    },
+    "method_preferences": {
+      "$ref": "#/$defs/MethodPreferencesV3"
+    },
+    "output": {
+      "$ref": "#/$defs/OutputPreferenceV3"
+    },
+    "preset_id": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Preset Id"
+    },
+    "question": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Question",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_policy": {
+      "default": "official_disclosures_only",
+      "enum": [
+        "official_disclosures_only",
+        "attachments_only",
+        "authorized_all",
+        "custom"
+      ],
+      "title": "Source Policy",
+      "type": "string"
+    },
+    "subjects": {
+      "items": {
+        "$ref": "#/$defs/ResearchSubjectRefV3"
+      },
+      "maxItems": 3,
+      "title": "Subjects",
+      "type": "array"
+    },
+    "template_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Template Id"
+    }
+  },
+  "required": [
+    "schema_version",
+    "question"
+  ],
+  "title": "ResearchRequestCreateV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ResearchRequestCreateV3",
+  "x-schema-version": "3.0"
+}

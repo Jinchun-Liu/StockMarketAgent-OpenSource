@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     enable_r2_synthetic_research: bool = False
     enable_r2_real_research: bool = False
     enable_r2_private_preview: bool = False
+    enable_v3_local_workbench: bool = True
     cognito_issuer: AnyHttpUrl | None = None
     cognito_client_id: str | None = Field(default=None, min_length=1, max_length=128)
     cognito_jwks_url: AnyHttpUrl | None = None

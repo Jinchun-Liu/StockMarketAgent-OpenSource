@@ -1,0 +1,25 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/lesson-toggle-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "enabled"
+  ],
+  "title": "LessonToggleRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.LessonToggleRequestV3",
+  "x-schema-version": "3.0"
+}

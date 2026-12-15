@@ -1,0 +1,127 @@
+{
+  "$defs": {
+    "VersionDiffItemV3": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before"
+        },
+        "description": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Description",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "incomparable_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Incomparable Reason"
+        },
+        "kind": {
+          "enum": [
+            "added_evidence",
+            "corrected_evidence",
+            "metric",
+            "judgment",
+            "unresolved",
+            "incomparable"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "description",
+        "evidence_ids"
+      ],
+      "title": "VersionDiffItemV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/report-version-comparison.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "base": {
+      "exclusiveMinimum": 0,
+      "title": "Base",
+      "type": "integer"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/VersionDiffItemV3"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "target": {
+      "exclusiveMinimum": 0,
+      "title": "Target",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "base",
+    "target",
+    "items"
+  ],
+  "title": "ReportVersionComparisonV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ReportVersionComparisonV3",
+  "x-schema-version": "3.0"
+}

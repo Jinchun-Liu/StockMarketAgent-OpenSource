@@ -1,0 +1,75 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/lesson-evaluation-receipt.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cost_delta_units": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Cost Delta Units",
+      "type": "string"
+    },
+    "evaluated_at": {
+      "format": "date-time",
+      "title": "Evaluated At",
+      "type": "string"
+    },
+    "evidence_support_delta": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Evidence Support Delta",
+      "type": "string"
+    },
+    "holdout_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Holdout Id",
+      "type": "string"
+    },
+    "passed": {
+      "title": "Passed",
+      "type": "boolean"
+    },
+    "refusal_rate_delta": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Refusal Rate Delta",
+      "type": "string"
+    },
+    "repeated_errors_after": {
+      "minimum": 0,
+      "title": "Repeated Errors After",
+      "type": "integer"
+    },
+    "repeated_errors_before": {
+      "minimum": 0,
+      "title": "Repeated Errors Before",
+      "type": "integer"
+    },
+    "sample_size": {
+      "exclusiveMinimum": 0,
+      "title": "Sample Size",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "evaluated_at",
+    "holdout_id",
+    "sample_size",
+    "repeated_errors_before",
+    "repeated_errors_after",
+    "evidence_support_delta",
+    "refusal_rate_delta",
+    "cost_delta_units",
+    "passed"
+  ],
+  "title": "LessonEvaluationReceiptV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.LessonEvaluationReceiptV3",
+  "x-schema-version": "3.0"
+}

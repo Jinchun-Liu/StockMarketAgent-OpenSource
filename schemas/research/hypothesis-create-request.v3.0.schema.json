@@ -1,0 +1,152 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/hypothesis-create-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "applicability_condition": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Applicability Condition",
+      "type": "string"
+    },
+    "comparison_operator": {
+      "enum": [
+        ">=",
+        "<=",
+        ">",
+        "<",
+        "=="
+      ],
+      "title": "Comparison Operator",
+      "type": "string"
+    },
+    "evidence_ids": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Evidence Ids",
+      "type": "array"
+    },
+    "metric_expression": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Metric Expression",
+      "type": "string"
+    },
+    "previous_hypothesis_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Previous Hypothesis Id"
+    },
+    "prior_probability": {
+      "anyOf": [
+        {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Prior Probability"
+    },
+    "proposition": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Proposition",
+      "type": "string"
+    },
+    "ruling_sources": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Ruling Sources",
+      "type": "array"
+    },
+    "scheduled_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scheduled At"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_report_version": {
+      "exclusiveMinimum": 0,
+      "title": "Source Report Version",
+      "type": "integer"
+    },
+    "source_session_id": {
+      "format": "uuid",
+      "title": "Source Session Id",
+      "type": "string"
+    },
+    "target_period": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Target Period",
+      "type": "string"
+    },
+    "threshold_value": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Threshold Value",
+      "type": "string"
+    },
+    "trigger_kind": {
+      "enum": [
+        "disclosure_event",
+        "scheduled_date",
+        "manual"
+      ],
+      "title": "Trigger Kind",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "source_session_id",
+    "source_report_version",
+    "proposition",
+    "metric_expression",
+    "comparison_operator",
+    "threshold_value",
+    "applicability_condition",
+    "trigger_kind",
+    "target_period",
+    "ruling_sources",
+    "evidence_ids"
+  ],
+  "title": "HypothesisCreateRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.HypothesisCreateRequestV3",
+  "x-schema-version": "3.0"
+}

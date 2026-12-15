@@ -1,0 +1,25 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/plugin-patch-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "enabled"
+  ],
+  "title": "PluginPatchRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.PluginPatchRequestV3",
+  "x-schema-version": "3.0"
+}

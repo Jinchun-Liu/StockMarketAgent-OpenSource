@@ -28,6 +28,7 @@ R2_WEB_RETRIEVAL = VERSIONS / "20260830_0018_research_web_retrieval_receipts.py"
 R2_CUTOFF_MODE = VERSIONS / "20260904_0019_research_cutoff_mode.py"
 R2_CHECKPOINT = VERSIONS / "20260905_0020_research_checkpoint.py"
 R2_REAL_MODE = VERSIONS / "20260908_0021_real_research_mode.py"
+V3_WORKBENCH = VERSIONS / "20261215_0022_v3_research_workbench.py"
 
 INITIAL_SHA256 = "f9d260ec0e3fd08b796fd60b41387ca2cc7eea8a9aa411ba21d773d2fd6909d2"
 
@@ -68,7 +69,7 @@ def test_r0p_migration_graph_has_one_ordered_head() -> None:
     parents = {parent for _, parent in metadata.values() if parent is not None}
     heads = revisions - parents
 
-    assert heads == {"20260908_0021"}
+    assert heads == {"20261215_0022"}
     assert metadata[EXPAND] == ("20260723_0002", "20260721_0001")
     assert metadata[BACKFILL] == ("20260723_0003", "20260723_0002")
     assert metadata[VALIDATE] == ("20260723_0004", "20260723_0003")
@@ -89,6 +90,7 @@ def test_r0p_migration_graph_has_one_ordered_head() -> None:
     assert metadata[R2_CUTOFF_MODE] == ("20260904_0019", "20260830_0018")
     assert metadata[R2_CHECKPOINT] == ("20260905_0020", "20260904_0019")
     assert metadata[R2_REAL_MODE] == ("20260908_0021", "20260905_0020")
+    assert metadata[V3_WORKBENCH] == ("20261215_0022", "20260908_0021")
 
 
 @pytest.mark.contract

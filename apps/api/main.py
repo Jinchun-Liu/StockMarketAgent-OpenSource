@@ -29,6 +29,8 @@ from apps.api.routes.research_sessions_v2 import (
     legacy_report_router as research_sessions_v2_legacy_report_router,
 )
 from apps.api.routes.research_sessions_v2 import router as research_sessions_v2_router
+from apps.api.routes.research_v3 import install_problem_schema
+from apps.api.routes.research_v3 import router as research_v3_router
 from apps.api.routes.today_stream import router as today_stream_router
 from apps.api.runtime import database_url_from_environment
 from stock_assistant.common.errors import ApplicationError
@@ -59,6 +61,8 @@ def _mount_routers(application: FastAPI, *, private_preview: bool) -> None:
         application.include_router(research_sessions_v2_router, prefix="/api/v2")
         application.include_router(health_router, prefix="/api/v1")
         return
+    install_problem_schema(application)
+    application.include_router(research_v3_router, prefix="/api/v3")
     application.include_router(active_target_router, prefix="/api/v1")
     application.include_router(premarket_router, prefix="/api/v1")
     application.include_router(research_router, prefix="/api/v1")

@@ -18,6 +18,13 @@ from stock_assistant.contracts.api import FieldViolation, ProblemDetails
 logger = logging.getLogger(__name__)
 
 ERROR_STATUS: dict[ErrorCode, int] = {
+    ErrorCode.PERMISSION_DENIED: HTTPStatus.FORBIDDEN,
+    ErrorCode.IDEMPOTENCY_MISMATCH: HTTPStatus.CONFLICT,
+    ErrorCode.VERSION_CONFLICT: HTTPStatus.CONFLICT,
+    ErrorCode.PAYLOAD_TOO_LARGE: HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+    ErrorCode.UNPROCESSABLE: HTTPStatus.UNPROCESSABLE_ENTITY,
+    ErrorCode.QUOTA_EXCEEDED: HTTPStatus.TOO_MANY_REQUESTS,
+    ErrorCode.BUDGET_EXHAUSTED: HTTPStatus.TOO_MANY_REQUESTS,
     ErrorCode.VALIDATION_ERROR: HTTPStatus.UNPROCESSABLE_ENTITY,
     ErrorCode.NOT_FOUND: HTTPStatus.NOT_FOUND,
     ErrorCode.CONFLICT: HTTPStatus.CONFLICT,
@@ -110,6 +117,12 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     if not isinstance(exc, RequestValidationError):
         raise TypeError("validation_error_handler requires RequestValidationError")
     request_id, correlation_id = request_ids(request)
+    if request.url.path.startswith("/api/v3/") and any(
+        item["type"] == "payload_too_large" for item in exc.errors()
+    ):
+        return await application_error_handler(
+            request, ApplicationError(ErrorCode.PAYLOAD_TOO_LARGE, "MATERIAL_TOO_LARGE")
+        )
     violations = [
         FieldViolation(
             field=".".join(str(part) for part in item["loc"]),

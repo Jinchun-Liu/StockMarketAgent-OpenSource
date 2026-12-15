@@ -1,0 +1,101 @@
+{
+  "$defs": {
+    "BudgetTierCapsV3": {
+      "additionalProperties": false,
+      "properties": {
+        "daily_limit": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Daily Limit",
+          "type": "string"
+        },
+        "monthly_limit": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Monthly Limit",
+          "type": "string"
+        },
+        "per_task_limit": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Per Task Limit",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "tracking_limit": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Tracking Limit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "per_task_limit",
+        "daily_limit",
+        "monthly_limit",
+        "tracking_limit"
+      ],
+      "title": "BudgetTierCapsV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/budget-usage-summary.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "ambiguous_hold_units": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Ambiguous Hold Units",
+      "type": "string"
+    },
+    "caps": {
+      "$ref": "#/$defs/BudgetTierCapsV3"
+    },
+    "limit_units": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Limit Units",
+      "type": "string"
+    },
+    "reserved_units": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Reserved Units",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "settled_units": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Settled Units",
+      "type": "string"
+    },
+    "utilization_ratio": {
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+      "title": "Utilization Ratio",
+      "type": "string"
+    },
+    "warning_80pct": {
+      "title": "Warning 80Pct",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema_version",
+    "caps",
+    "limit_units",
+    "settled_units",
+    "reserved_units",
+    "ambiguous_hold_units",
+    "utilization_ratio",
+    "warning_80pct"
+  ],
+  "title": "BudgetUsageSummaryV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.BudgetUsageSummaryV3",
+  "x-schema-version": "3.0"
+}

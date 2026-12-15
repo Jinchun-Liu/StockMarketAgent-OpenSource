@@ -1,0 +1,123 @@
+{
+  "$defs": {
+    "V3PermissionSet": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_external_model_export": {
+          "title": "Allow External Model Export",
+          "type": "boolean"
+        },
+        "allow_governed_web": {
+          "title": "Allow Governed Web",
+          "type": "boolean"
+        },
+        "allow_raw_disclosure_text": {
+          "title": "Allow Raw Disclosure Text",
+          "type": "boolean"
+        },
+        "enabled_plugin_ids": {
+          "items": {
+            "enum": [
+              "instrument-directory",
+              "filings-disclosures",
+              "financials-market",
+              "material-reader",
+              "governed-web",
+              "calc-visualization",
+              "history-hypotheses",
+              "report-delivery"
+            ],
+            "type": "string"
+          },
+          "title": "Enabled Plugin Ids",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "allow_raw_disclosure_text",
+        "allow_external_model_export",
+        "allow_governed_web",
+        "enabled_plugin_ids"
+      ],
+      "title": "V3PermissionSet",
+      "type": "object"
+    },
+    "V3PersonaSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "actor_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Actor Id",
+          "type": "string"
+        },
+        "display_name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Display Name",
+          "type": "string"
+        },
+        "permissions": {
+          "$ref": "#/$defs/V3PermissionSet"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "actor_id",
+        "display_name",
+        "permissions"
+      ],
+      "title": "V3PersonaSummary",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/persona-switch-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "access_token": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Access Token",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "persona": {
+      "$ref": "#/$defs/V3PersonaSummary"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "persona",
+    "access_token",
+    "expires_at"
+  ],
+  "title": "V3PersonaSwitchResult",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.V3PersonaSwitchResult",
+  "x-schema-version": "3.0"
+}

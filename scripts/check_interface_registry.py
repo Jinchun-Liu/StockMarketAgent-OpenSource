@@ -746,7 +746,7 @@ def _validate_tasks(
             errors.append(f"{label}.name is not a versioned task name")
             continue
         expected_id = (
-            f"task:{match.group('owner')}."
+            f"task:{match.group('owner').replace('_', '-')}."
             f"{match.group('operation').replace('_', '-')}:v{match.group('major')}"
         )
         if interface_id != expected_id:
@@ -816,7 +816,7 @@ def _validate_events(
         elif file not in event.files:
             errors.append(f"{label}.file does not contain the registered event literal")
         expected_id = (
-            f"event:{match.group('owner')}."
+            f"event:{match.group('owner').replace('_', '-')}."
             f"{match.group('event').replace('_', '-')}:v{match.group('major')}"
         )
         if interface_id != expected_id:
@@ -915,7 +915,7 @@ def _validate_ports(
         if file != port.file:
             errors.append(f"{label}.file must be {port.file}")
         slug = _kebab(port.class_name.removesuffix("Port"))
-        expected_id = f"port:{port.module}.{slug}:v{version}"
+        expected_id = f"port:{port.module.replace('_', '-')}.{slug}:v{version}"
         if interface_id != expected_id:
             errors.append(f"{label}.id must be {expected_id}")
         if owner != port.module:

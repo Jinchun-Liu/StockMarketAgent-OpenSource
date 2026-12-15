@@ -1,0 +1,28 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/persona-switch-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actor_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Actor Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "actor_id"
+  ],
+  "title": "V3PersonaSwitchRequest",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.V3PersonaSwitchRequest",
+  "x-schema-version": "3.0"
+}

@@ -1,0 +1,1168 @@
+{
+  "$defs": {
+    "AccessibleTableColumnV3": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Label",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "schema_version",
+        "key",
+        "label"
+      ],
+      "title": "AccessibleTableColumnV3",
+      "type": "object"
+    },
+    "AccessibleTableRowV3": {
+      "additionalProperties": false,
+      "description": "The value column contains the exact plotted decimal string or null.",
+      "properties": {
+        "cells": {
+          "minProperties": 1,
+          "patternProperties": {
+            "\\S": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "propertyNames": {
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "title": "Cells",
+          "type": "object"
+        },
+        "chart_point_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Chart Point Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "chart_point_id",
+        "cells"
+      ],
+      "title": "AccessibleTableRowV3",
+      "type": "object"
+    },
+    "CalculationTraceV3": {
+      "additionalProperties": false,
+      "properties": {
+        "calculation_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Calculation Id",
+          "type": "string"
+        },
+        "denominator": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Denominator"
+        },
+        "numerator": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Numerator"
+        },
+        "operand_evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Operand Evidence Ids",
+          "type": "array"
+        },
+        "operands": {
+          "items": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Operands",
+          "type": "array"
+        },
+        "operator": {
+          "enum": [
+            "add",
+            "subtract",
+            "multiply",
+            "divide",
+            "ratio",
+            "percentage_point_change",
+            "sum",
+            "brier",
+            "convert"
+          ],
+          "title": "Operator",
+          "type": "string"
+        },
+        "period": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Period",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Result"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Scope",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "calculation_id",
+        "operator",
+        "operand_evidence_ids",
+        "operands",
+        "unit",
+        "period",
+        "scope"
+      ],
+      "title": "CalculationTraceV3",
+      "type": "object"
+    },
+    "ChartDataPointV3": {
+      "additionalProperties": false,
+      "properties": {
+        "calculation_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calculation Id"
+        },
+        "chart_point_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Chart Point Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "incomparable_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Incomparable Reason"
+        },
+        "is_corrected": {
+          "default": false,
+          "title": "Is Corrected",
+          "type": "boolean"
+        },
+        "is_missing": {
+          "default": false,
+          "title": "Is Missing",
+          "type": "boolean"
+        },
+        "known_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Known At"
+        },
+        "label": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Label",
+          "type": "string"
+        },
+        "period": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Period",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "series": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Series"
+        },
+        "unit": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "schema_version",
+        "label",
+        "value",
+        "unit",
+        "period",
+        "chart_point_id"
+      ],
+      "title": "ChartDataPointV3",
+      "type": "object"
+    },
+    "ControlledChartSpecV3": {
+      "additionalProperties": false,
+      "properties": {
+        "alternative_explanation": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Alternative Explanation",
+          "type": "string"
+        },
+        "chart_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Chart Id",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/AccessibleTableColumnV3"
+          },
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "waterfall",
+            "line_bar",
+            "horizontal_peer",
+            "stacked_bar",
+            "event_timeline",
+            "calibration"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "market_structure": {
+          "default": false,
+          "title": "Market Structure",
+          "type": "boolean"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/ChartDataPointV3"
+          },
+          "minItems": 1,
+          "title": "Points",
+          "type": "array"
+        },
+        "residual_delta": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Residual Delta"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/AccessibleTableRowV3"
+          },
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        },
+        "sample_size": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sample Size"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Source",
+          "type": "string"
+        },
+        "support": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Support",
+          "type": "string"
+        },
+        "suppress_historical_band": {
+          "default": false,
+          "title": "Suppress Historical Band",
+          "type": "boolean"
+        },
+        "takeaway": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Takeaway",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "chart_id",
+        "kind",
+        "takeaway",
+        "unit",
+        "source",
+        "points",
+        "columns",
+        "rows",
+        "support",
+        "alternative_explanation"
+      ],
+      "title": "ControlledChartSpecV3",
+      "type": "object"
+    },
+    "HeadlineMetricCardV3": {
+      "additionalProperties": false,
+      "properties": {
+        "calculation_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calculation Id"
+        },
+        "direction": {
+          "enum": [
+            "up",
+            "down",
+            "flat",
+            "unknown"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "label": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Label",
+          "type": "string"
+        },
+        "metric_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Metric Id",
+          "type": "string"
+        },
+        "period": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Period",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "label",
+        "value",
+        "unit",
+        "period",
+        "metric_id",
+        "direction"
+      ],
+      "title": "HeadlineMetricCardV3",
+      "type": "object"
+    },
+    "MethodExecutionLedgerItemV3": {
+      "additionalProperties": false,
+      "properties": {
+        "bound_refs": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Bound Refs",
+          "type": "array"
+        },
+        "failed_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failed Reason"
+        },
+        "invoked": {
+          "title": "Invoked",
+          "type": "boolean"
+        },
+        "loaded": {
+          "title": "Loaded",
+          "type": "boolean"
+        },
+        "method_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Method Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "skipped_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skipped Reason"
+        },
+        "tool_result_refs": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Tool Result Refs",
+          "type": "array"
+        },
+        "verified": {
+          "title": "Verified",
+          "type": "boolean"
+        },
+        "version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "method_id",
+        "version",
+        "loaded",
+        "invoked",
+        "verified"
+      ],
+      "title": "MethodExecutionLedgerItemV3",
+      "type": "object"
+    },
+    "QualityDimensionScoreV3": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Dimension",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        },
+        "unscored_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unscored Reason"
+        }
+      },
+      "required": [
+        "schema_version",
+        "dimension",
+        "score"
+      ],
+      "title": "QualityDimensionScoreV3",
+      "type": "object"
+    },
+    "ReportClaimItemV3": {
+      "additionalProperties": false,
+      "properties": {
+        "alternative_explanation": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alternative Explanation"
+        },
+        "bound_numbers": {
+          "items": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "type": "string"
+          },
+          "title": "Bound Numbers",
+          "type": "array"
+        },
+        "calculation_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calculation Id"
+        },
+        "category": {
+          "enum": [
+            "fact",
+            "calculation",
+            "inference",
+            "hypothesis",
+            "unknown"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "claim_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Claim Id",
+          "type": "string"
+        },
+        "direction": {
+          "default": "unknown",
+          "enum": [
+            "up",
+            "down",
+            "flat",
+            "unknown"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "known_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Known At"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "claim_id",
+        "category",
+        "text"
+      ],
+      "title": "ReportClaimItemV3",
+      "type": "object"
+    },
+    "ReportSectionV3": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Anchor",
+          "type": "string"
+        },
+        "plain_blocks": {
+          "items": {
+            "$ref": "#/$defs/ReportClaimItemV3"
+          },
+          "minItems": 1,
+          "title": "Plain Blocks",
+          "type": "array"
+        },
+        "professional_blocks": {
+          "items": {
+            "$ref": "#/$defs/ReportClaimItemV3"
+          },
+          "minItems": 1,
+          "title": "Professional Blocks",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "anchor",
+        "title",
+        "plain_blocks",
+        "professional_blocks"
+      ],
+      "title": "ReportSectionV3",
+      "type": "object"
+    },
+    "ResearchSubjectRefV3": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Display Name",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "instrument",
+            "industry",
+            "macro"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "kind",
+        "ref",
+        "display_name"
+      ],
+      "title": "ResearchSubjectRefV3",
+      "type": "object"
+    },
+    "Summary30sV3": {
+      "additionalProperties": false,
+      "properties": {
+        "core_answer": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Core Answer",
+          "type": "string"
+        },
+        "counter_evidence_or_gap": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Counter Evidence Or Gap",
+          "type": "string"
+        },
+        "headline": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Headline",
+          "type": "string"
+        },
+        "metrics": {
+          "items": {
+            "$ref": "#/$defs/HeadlineMetricCardV3"
+          },
+          "maxItems": 3,
+          "title": "Metrics",
+          "type": "array"
+        },
+        "next_step": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Next Step",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "headline",
+        "core_answer",
+        "metrics",
+        "counter_evidence_or_gap",
+        "next_step"
+      ],
+      "title": "Summary30sV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/report-version.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "calculations": {
+      "items": {
+        "$ref": "#/$defs/CalculationTraceV3"
+      },
+      "title": "Calculations",
+      "type": "array"
+    },
+    "charts_3m": {
+      "items": {
+        "$ref": "#/$defs/ControlledChartSpecV3"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Charts 3M",
+      "type": "array"
+    },
+    "completeness_status": {
+      "enum": [
+        "full",
+        "partial",
+        "insufficient_evidence"
+      ],
+      "title": "Completeness Status",
+      "type": "string"
+    },
+    "data_authenticity": {
+      "enum": [
+        "licensed_real",
+        "synthetic_demo",
+        "dev_only_unverified"
+      ],
+      "title": "Data Authenticity",
+      "type": "string"
+    },
+    "gaps": {
+      "items": {
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Gaps",
+      "type": "array"
+    },
+    "methods_ledger": {
+      "items": {
+        "$ref": "#/$defs/MethodExecutionLedgerItemV3"
+      },
+      "title": "Methods Ledger",
+      "type": "array"
+    },
+    "model_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Model Id",
+      "type": "string"
+    },
+    "model_mode": {
+      "enum": [
+        "live_astra",
+        "offline_deterministic"
+      ],
+      "title": "Model Mode",
+      "type": "string"
+    },
+    "parent_report_version": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Report Version"
+    },
+    "quality_dimensions": {
+      "items": {
+        "$ref": "#/$defs/QualityDimensionScoreV3"
+      },
+      "title": "Quality Dimensions",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "scope": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Scope",
+      "type": "string"
+    },
+    "sections_full": {
+      "items": {
+        "$ref": "#/$defs/ReportSectionV3"
+      },
+      "minItems": 1,
+      "title": "Sections Full",
+      "type": "array"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "subjects": {
+      "items": {
+        "$ref": "#/$defs/ResearchSubjectRefV3"
+      },
+      "maxItems": 3,
+      "title": "Subjects",
+      "type": "array"
+    },
+    "summary_30s": {
+      "$ref": "#/$defs/Summary30sV3"
+    },
+    "title": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Title",
+      "type": "string"
+    },
+    "total_score": {
+      "anyOf": [
+        {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Total Score"
+    },
+    "version": {
+      "exclusiveMinimum": 0,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "session_id",
+    "version",
+    "title",
+    "subjects",
+    "scope",
+    "as_of",
+    "model_mode",
+    "model_id",
+    "data_authenticity",
+    "completeness_status",
+    "summary_30s",
+    "charts_3m",
+    "sections_full",
+    "methods_ledger",
+    "calculations"
+  ],
+  "title": "ReportVersionV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ReportVersionV3",
+  "x-schema-version": "3.0"
+}

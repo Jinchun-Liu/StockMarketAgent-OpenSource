@@ -1,0 +1,75 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/storage-deduplication-ledger.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "active_session_bindings": {
+      "minimum": 0,
+      "title": "Active Session Bindings",
+      "type": "integer"
+    },
+    "canonical_disclosure_revisions": {
+      "minimum": 0,
+      "title": "Canonical Disclosure Revisions",
+      "type": "integer"
+    },
+    "canonical_vectors": {
+      "minimum": 0,
+      "title": "Canonical Vectors",
+      "type": "integer"
+    },
+    "deduplication_ratio": {
+      "anyOf": [
+        {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deduplication Ratio"
+    },
+    "duplicate_canonical_copies": {
+      "minimum": 0,
+      "title": "Duplicate Canonical Copies",
+      "type": "integer"
+    },
+    "duplicate_same_encoder_vectors": {
+      "minimum": 0,
+      "title": "Duplicate Same Encoder Vectors",
+      "type": "integer"
+    },
+    "logical_bytes": {
+      "minimum": 0,
+      "title": "Logical Bytes",
+      "type": "integer"
+    },
+    "pending_purge_items": {
+      "minimum": 0,
+      "title": "Pending Purge Items",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "canonical_disclosure_revisions",
+    "duplicate_canonical_copies",
+    "canonical_vectors",
+    "duplicate_same_encoder_vectors",
+    "active_session_bindings",
+    "pending_purge_items",
+    "logical_bytes"
+  ],
+  "title": "StorageDeduplicationLedgerV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.StorageDeduplicationLedgerV3",
+  "x-schema-version": "3.0"
+}

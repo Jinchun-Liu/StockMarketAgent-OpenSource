@@ -1,0 +1,408 @@
+{
+  "$defs": {
+    "HypothesisCardV3": {
+      "additionalProperties": false,
+      "properties": {
+        "applicability_condition": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Applicability Condition",
+          "type": "string"
+        },
+        "comparison_operator": {
+          "enum": [
+            ">=",
+            "<=",
+            ">",
+            "<",
+            "=="
+          ],
+          "title": "Comparison Operator",
+          "type": "string"
+        },
+        "established_at": {
+          "format": "date-time",
+          "title": "Established At",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "hypothesis_id": {
+          "format": "uuid",
+          "title": "Hypothesis Id",
+          "type": "string"
+        },
+        "metric_expression": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Metric Expression",
+          "type": "string"
+        },
+        "previous_hypothesis_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Hypothesis Id"
+        },
+        "prior_probability": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prior Probability"
+        },
+        "proposition": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Proposition",
+          "type": "string"
+        },
+        "reviews": {
+          "items": {
+            "$ref": "#/$defs/HypothesisReviewRecordV3"
+          },
+          "title": "Reviews",
+          "type": "array"
+        },
+        "rule_version": {
+          "exclusiveMinimum": 0,
+          "title": "Rule Version",
+          "type": "integer"
+        },
+        "ruling_sources": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Ruling Sources",
+          "type": "array"
+        },
+        "scheduled_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scheduled At"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_report_version": {
+          "exclusiveMinimum": 0,
+          "title": "Source Report Version",
+          "type": "integer"
+        },
+        "source_session_id": {
+          "format": "uuid",
+          "title": "Source Session Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "needs_supplement",
+            "verified",
+            "stopped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "target_period": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Target Period",
+          "type": "string"
+        },
+        "threshold_value": {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "title": "Threshold Value",
+          "type": "string"
+        },
+        "trigger_kind": {
+          "enum": [
+            "disclosure_event",
+            "scheduled_date",
+            "manual"
+          ],
+          "title": "Trigger Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_session_id",
+        "source_report_version",
+        "proposition",
+        "metric_expression",
+        "comparison_operator",
+        "threshold_value",
+        "applicability_condition",
+        "trigger_kind",
+        "target_period",
+        "ruling_sources",
+        "evidence_ids",
+        "hypothesis_id",
+        "established_at",
+        "rule_version",
+        "status",
+        "reviews"
+      ],
+      "title": "HypothesisCardV3",
+      "type": "object"
+    },
+    "HypothesisReviewRecordV3": {
+      "additionalProperties": false,
+      "properties": {
+        "brier_error": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Brier Error"
+        },
+        "change_reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Change Reason"
+        },
+        "error_attribution": {
+          "anyOf": [
+            {
+              "enum": [
+                "data_omission",
+                "scope_misread",
+                "logic_flaw",
+                "regime_change",
+                "calibration_drift",
+                "unattributable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Attribution"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "hypothesis_id": {
+          "format": "uuid",
+          "title": "Hypothesis Id",
+          "type": "string"
+        },
+        "post_mortem": {
+          "$ref": "#/$defs/PostMortemFourColumnV3"
+        },
+        "review_id": {
+          "format": "uuid",
+          "title": "Review Id",
+          "type": "string"
+        },
+        "reviewed_at": {
+          "format": "date-time",
+          "title": "Reviewed At",
+          "type": "string"
+        },
+        "rule_version": {
+          "exclusiveMinimum": 0,
+          "title": "Rule Version",
+          "type": "integer"
+        },
+        "ruling": {
+          "enum": [
+            "satisfied",
+            "unsatisfied",
+            "needs_supplement",
+            "not_applicable"
+          ],
+          "title": "Ruling",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_revision_hash": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Source Revision Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "review_id",
+        "hypothesis_id",
+        "rule_version",
+        "source_revision_hash",
+        "reviewed_at",
+        "ruling",
+        "post_mortem",
+        "evidence_ids"
+      ],
+      "title": "HypothesisReviewRecordV3",
+      "type": "object"
+    },
+    "PostMortemFourColumnV3": {
+      "additionalProperties": false,
+      "properties": {
+        "new_disclosures": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "New Disclosures",
+          "type": "string"
+        },
+        "prior_basis": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Prior Basis",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "still_unknown": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Still Unknown",
+          "type": "string"
+        },
+        "what_changed": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "What Changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "prior_basis",
+        "new_disclosures",
+        "what_changed",
+        "still_unknown"
+      ],
+      "title": "PostMortemFourColumnV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/hypothesis-page.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "grouped_brier_error": {
+      "anyOf": [
+        {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Grouped Brier Error"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/HypothesisCardV3"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "items"
+  ],
+  "title": "HypothesisPageV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.HypothesisPageV3",
+  "x-schema-version": "3.0"
+}

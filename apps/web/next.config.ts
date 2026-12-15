@@ -66,6 +66,10 @@ const nextConfig: NextConfig = {
               source: "/api/v2/:path*",
               destination: `${serverConfig.apiInternalUrl}/api/v2/:path*`,
             },
+            {
+              source: "/api/v3/:path*",
+              destination: `${serverConfig.apiInternalUrl}/api/v3/:path*`,
+            },
           ];
         },
       }),

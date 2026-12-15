@@ -1,0 +1,228 @@
+{
+  "$defs": {
+    "MethodCatalogItemV3": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "$ref": "#/$defs/MethodDetailSpecV3"
+        },
+        "display_name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Display Name",
+          "type": "string"
+        },
+        "legacy_skill_ids": {
+          "items": {
+            "$ref": "#/$defs/ResearchSkillId"
+          },
+          "title": "Legacy Skill Ids",
+          "type": "array"
+        },
+        "method_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Method Id",
+          "type": "string"
+        },
+        "purpose": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Purpose",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "tool_status": {
+          "enum": [
+            "available",
+            "unavailable",
+            "blocked"
+          ],
+          "title": "Tool Status",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "method_id",
+        "display_name",
+        "purpose",
+        "version",
+        "legacy_skill_ids",
+        "tool_status",
+        "detail"
+      ],
+      "title": "MethodCatalogItemV3",
+      "type": "object"
+    },
+    "MethodDetailSpecV3": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_tools": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Allowed Tools",
+          "type": "array"
+        },
+        "applicable_when": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Applicable When",
+          "type": "array"
+        },
+        "minimum_evidence": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Minimum Evidence",
+          "type": "array"
+        },
+        "negative_example": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Negative Example",
+          "type": "string"
+        },
+        "output_requirements": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Output Requirements",
+          "type": "array"
+        },
+        "positive_example": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Positive Example",
+          "type": "string"
+        },
+        "prohibited_when": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Prohibited When",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "stop_conditions": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Stop Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "applicable_when",
+        "prohibited_when",
+        "minimum_evidence",
+        "allowed_tools",
+        "output_requirements",
+        "stop_conditions",
+        "positive_example",
+        "negative_example"
+      ],
+      "title": "MethodDetailSpecV3",
+      "type": "object"
+    },
+    "ResearchSkillId": {
+      "enum": [
+        "bottleneck-hunter",
+        "deep-company-series",
+        "dyp-ask",
+        "earnings-review",
+        "earnings-team",
+        "era-alpha",
+        "financial-data",
+        "income-investment",
+        "industry-funnel",
+        "industry-research",
+        "investment-checklist",
+        "investment-research",
+        "investment-team",
+        "management-deep-dive",
+        "news-pulse",
+        "portfolio-review",
+        "private-company-research",
+        "quality-screen",
+        "thesis-drift",
+        "thesis-tracker",
+        "investment-memo-craft"
+      ],
+      "title": "ResearchSkillId",
+      "type": "string"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/method-catalog.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/MethodCatalogItemV3"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "output_preferences": {
+      "items": {
+        "$ref": "#/$defs/ResearchSkillId"
+      },
+      "title": "Output Preferences",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "items"
+  ],
+  "title": "MethodCatalogV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.MethodCatalogV3",
+  "x-schema-version": "3.0"
+}

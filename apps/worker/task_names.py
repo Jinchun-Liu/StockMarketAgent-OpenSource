@@ -13,6 +13,9 @@ TASK_NAMES: Final = MappingProxyType(
         "quote_snapshot": "stock_assistant.sectors.quote_snapshot.v1",
         "sector_rotation": "stock_assistant.sectors.rotation_tick.v1",
         "postmarket_outcome": "stock_assistant.forecasting.observe_outcome.v1",
+        "research_v3_execute_run": "stock_assistant.research_v3.execute_run.v3",
+        "research_v3_verify_due_hypotheses": "stock_assistant.research_v3.verify_due_hypotheses.v3",
+        "research_v3_purge_expired_assets": "stock_assistant.research_v3.purge_expired_assets.v3",
     }
 )
 

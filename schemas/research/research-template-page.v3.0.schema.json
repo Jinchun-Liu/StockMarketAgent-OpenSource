@@ -1,0 +1,226 @@
+{
+  "$defs": {
+    "MethodPreferencesV3": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_enabled": {
+          "default": true,
+          "title": "Auto Enabled",
+          "type": "boolean"
+        },
+        "excluded": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Excluded",
+          "type": "array"
+        },
+        "required": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Required",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version"
+      ],
+      "title": "MethodPreferencesV3",
+      "type": "object"
+    },
+    "OutputPreferenceV3": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "const": "zh-CN",
+          "default": "zh-CN",
+          "title": "Language",
+          "type": "string"
+        },
+        "layout": {
+          "default": "one_page",
+          "enum": [
+            "one_page",
+            "full",
+            "comparison_table"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "style": {
+          "default": "plain",
+          "enum": [
+            "plain",
+            "professional"
+          ],
+          "title": "Style",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version"
+      ],
+      "title": "OutputPreferenceV3",
+      "type": "object"
+    },
+    "ResearchTemplateV3": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_sources": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Allowed Sources",
+          "type": "array"
+        },
+        "depth": {
+          "enum": [
+            "quick",
+            "standard",
+            "deep"
+          ],
+          "title": "Depth",
+          "type": "string"
+        },
+        "invalid_reasons": {
+          "items": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "title": "Invalid Reasons",
+          "type": "array"
+        },
+        "method_preferences": {
+          "$ref": "#/$defs/MethodPreferencesV3"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "output": {
+          "$ref": "#/$defs/OutputPreferenceV3"
+        },
+        "preset_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Preset Id"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_policy": {
+          "enum": [
+            "official_disclosures_only",
+            "attachments_only",
+            "authorized_all",
+            "custom"
+          ],
+          "title": "Source Policy",
+          "type": "string"
+        },
+        "template_id": {
+          "format": "uuid",
+          "title": "Template Id",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "name",
+        "source_policy",
+        "method_preferences",
+        "depth",
+        "output",
+        "template_id",
+        "updated_at"
+      ],
+      "title": "ResearchTemplateV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/research-template-page.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/ResearchTemplateV3"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "items"
+  ],
+  "title": "ResearchTemplatePageV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ResearchTemplatePageV3",
+  "x-schema-version": "3.0"
+}

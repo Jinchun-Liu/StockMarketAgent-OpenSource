@@ -1,0 +1,38 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/research-job-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "completed_at": {
+      "format": "date-time",
+      "title": "Completed At",
+      "type": "string"
+    },
+    "job_id": {
+      "format": "uuid",
+      "title": "Job Id",
+      "type": "string"
+    },
+    "processed_count": {
+      "minimum": 0,
+      "title": "Processed Count",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "job_id",
+    "processed_count",
+    "completed_at"
+  ],
+  "title": "ResearchJobResultV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ResearchJobResultV3",
+  "x-schema-version": "3.0"
+}

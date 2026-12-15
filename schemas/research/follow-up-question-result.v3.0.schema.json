@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "ResearchSessionAcceptedV3": {
+      "additionalProperties": false,
+      "properties": {
+        "events_url": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Events Url",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "status_url": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Status Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "session_id",
+        "run_id",
+        "job_id",
+        "status_url",
+        "events_url"
+      ],
+      "title": "ResearchSessionAcceptedV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/follow-up-question-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "accepted": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResearchSessionAcceptedV3"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "additional_scope": {
+      "items": {
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Additional Scope",
+      "type": "array"
+    },
+    "answer": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Answer",
+      "type": "string"
+    },
+    "estimated_budget_units": {
+      "anyOf": [
+        {
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Estimated Budget Units"
+    },
+    "evidence_ids": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Evidence Ids",
+      "type": "array"
+    },
+    "mode": {
+      "enum": [
+        "grounded_qa",
+        "continue_investigation"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "report_version": {
+      "exclusiveMinimum": 0,
+      "title": "Report Version",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "suggested_investigation": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Suggested Investigation"
+    }
+  },
+  "required": [
+    "schema_version",
+    "mode",
+    "report_version",
+    "answer",
+    "evidence_ids"
+  ],
+  "title": "FollowUpQuestionResultV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.FollowUpQuestionResultV3",
+  "x-schema-version": "3.0"
+}

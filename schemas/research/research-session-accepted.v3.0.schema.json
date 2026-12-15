@@ -1,0 +1,52 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/research-session-accepted.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "events_url": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Events Url",
+      "type": "string"
+    },
+    "job_id": {
+      "format": "uuid",
+      "title": "Job Id",
+      "type": "string"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "status_url": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Status Url",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "session_id",
+    "run_id",
+    "job_id",
+    "status_url",
+    "events_url"
+  ],
+  "title": "ResearchSessionAcceptedV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ResearchSessionAcceptedV3",
+  "x-schema-version": "3.0"
+}

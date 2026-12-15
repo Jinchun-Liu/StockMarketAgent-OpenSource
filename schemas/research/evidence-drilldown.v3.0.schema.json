@@ -1,0 +1,460 @@
+{
+  "$defs": {
+    "CalculationTraceV3": {
+      "additionalProperties": false,
+      "properties": {
+        "calculation_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Calculation Id",
+          "type": "string"
+        },
+        "denominator": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Denominator"
+        },
+        "numerator": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Numerator"
+        },
+        "operand_evidence_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Operand Evidence Ids",
+          "type": "array"
+        },
+        "operands": {
+          "items": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Operands",
+          "type": "array"
+        },
+        "operator": {
+          "enum": [
+            "add",
+            "subtract",
+            "multiply",
+            "divide",
+            "ratio",
+            "percentage_point_change",
+            "sum",
+            "brier",
+            "convert"
+          ],
+          "title": "Operator",
+          "type": "string"
+        },
+        "period": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Period",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Result"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Scope",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "calculation_id",
+        "operator",
+        "operand_evidence_ids",
+        "operands",
+        "unit",
+        "period",
+        "scope"
+      ],
+      "title": "CalculationTraceV3",
+      "type": "object"
+    },
+    "MergedTableCellV3": {
+      "additionalProperties": false,
+      "properties": {
+        "col_idx": {
+          "minimum": 0,
+          "title": "Col Idx",
+          "type": "integer"
+        },
+        "evidence_id": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidence Id"
+        },
+        "page": {
+          "exclusiveMinimum": 0,
+          "title": "Page",
+          "type": "integer"
+        },
+        "row_idx": {
+          "minimum": 0,
+          "title": "Row Idx",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "row_idx",
+        "col_idx",
+        "page",
+        "text"
+      ],
+      "title": "MergedTableCellV3",
+      "type": "object"
+    },
+    "MergedTablePreviewV3": {
+      "additionalProperties": false,
+      "properties": {
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/MergedTableCellV3"
+          },
+          "minItems": 1,
+          "title": "Cells",
+          "type": "array"
+        },
+        "first_page": {
+          "exclusiveMinimum": 0,
+          "title": "First Page",
+          "type": "integer"
+        },
+        "highlighted_col_idx": {
+          "minimum": 0,
+          "title": "Highlighted Col Idx",
+          "type": "integer"
+        },
+        "highlighted_row_idx": {
+          "minimum": 0,
+          "title": "Highlighted Row Idx",
+          "type": "integer"
+        },
+        "inherited_header_rows": {
+          "items": {
+            "items": {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Inherited Header Rows",
+          "type": "array"
+        },
+        "inherited_unit": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Inherited Unit",
+          "type": "string"
+        },
+        "last_page": {
+          "exclusiveMinimum": 0,
+          "title": "Last Page",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "title",
+        "inherited_header_rows",
+        "inherited_unit",
+        "first_page",
+        "last_page",
+        "cells",
+        "highlighted_row_idx",
+        "highlighted_col_idx"
+      ],
+      "title": "MergedTablePreviewV3",
+      "type": "object"
+    },
+    "RevisionChainEntryV3": {
+      "additionalProperties": false,
+      "properties": {
+        "corrected_value": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Corrected Value"
+        },
+        "disclosed_at": {
+          "format": "date-time",
+          "title": "Disclosed At",
+          "type": "string"
+        },
+        "known_at": {
+          "format": "date-time",
+          "title": "Known At",
+          "type": "string"
+        },
+        "previous_value": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Value"
+        },
+        "revision_no": {
+          "exclusiveMinimum": 0,
+          "title": "Revision No",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "summary_of_change": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Summary Of Change",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "revision_no",
+        "disclosed_at",
+        "known_at",
+        "summary_of_change",
+        "previous_value",
+        "corrected_value"
+      ],
+      "title": "RevisionChainEntryV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/evidence-drilldown.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "calculation_trace": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CalculationTraceV3"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "document_key": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Document Key",
+      "type": "string"
+    },
+    "document_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Document Version",
+      "type": "string"
+    },
+    "evidence_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Evidence Id",
+      "type": "string"
+    },
+    "excerpt": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Excerpt"
+    },
+    "page": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Page"
+    },
+    "redacted": {
+      "title": "Redacted",
+      "type": "boolean"
+    },
+    "redaction_reason": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Redaction Reason"
+    },
+    "revision_chain": {
+      "items": {
+        "$ref": "#/$defs/RevisionChainEntryV3"
+      },
+      "title": "Revision Chain",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "section_path": {
+      "items": {
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      },
+      "title": "Section Path",
+      "type": "array"
+    },
+    "table_preview": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MergedTablePreviewV3"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "schema_version",
+    "evidence_id",
+    "document_key",
+    "document_version",
+    "section_path",
+    "as_of",
+    "redacted",
+    "revision_chain"
+  ],
+  "title": "EvidenceDrilldownV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.EvidenceDrilldownV3",
+  "x-schema-version": "3.0"
+}

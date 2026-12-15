@@ -1,0 +1,91 @@
+{
+  "$defs": {
+    "InputConflictOptionV3": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Label",
+          "type": "string"
+        },
+        "resolution": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Resolution",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_policy": {
+          "enum": [
+            "official_disclosures_only",
+            "attachments_only",
+            "authorized_all",
+            "custom"
+          ],
+          "title": "Source Policy",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "resolution",
+        "label",
+        "source_policy"
+      ],
+      "title": "InputConflictOptionV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/research-preflight-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "options": {
+      "items": {
+        "$ref": "#/$defs/InputConflictOptionV3"
+      },
+      "title": "Options",
+      "type": "array"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    },
+    "requires_confirmation": {
+      "title": "Requires Confirmation",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "requires_confirmation",
+    "options"
+  ],
+  "title": "ResearchPreflightResultV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.ResearchPreflightResultV3",
+  "x-schema-version": "3.0"
+}

@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "InstrumentResolveCandidateV3": {
+      "additionalProperties": false,
+      "properties": {
+        "data_authenticity": {
+          "enum": [
+            "licensed_real",
+            "synthetic_demo",
+            "dev_only_unverified"
+          ],
+          "title": "Data Authenticity",
+          "type": "string"
+        },
+        "display_name": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Display Name",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "instrument",
+            "industry",
+            "macro"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "matched_alias": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Matched Alias",
+          "type": "string"
+        },
+        "ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "ticker": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ticker"
+        }
+      },
+      "required": [
+        "schema_version",
+        "ref",
+        "display_name",
+        "kind",
+        "matched_alias",
+        "data_authenticity"
+      ],
+      "title": "InstrumentResolveCandidateV3",
+      "type": "object"
+    },
+    "PeriodAndUnitHintV3": {
+      "additionalProperties": false,
+      "properties": {
+        "multiplier": {
+          "anyOf": [
+            {
+              "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Multiplier"
+        },
+        "original_text": {
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Original Text",
+          "type": "string"
+        },
+        "resolved_period": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolved Period"
+        },
+        "schema_version": {
+          "const": "3.0",
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "schema_version",
+        "original_text"
+      ],
+      "title": "PeriodAndUnitHintV3",
+      "type": "object"
+    }
+  },
+  "$id": "https://stock-market-agent.local/schemas/research/input-resolution-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/InstrumentResolveCandidateV3"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "hints": {
+      "items": {
+        "$ref": "#/$defs/PeriodAndUnitHintV3"
+      },
+      "title": "Hints",
+      "type": "array"
+    },
+    "needs_confirmation": {
+      "title": "Needs Confirmation",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "as_of",
+    "candidates",
+    "hints",
+    "needs_confirmation"
+  ],
+  "title": "InputResolutionResultV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.InputResolutionResultV3",
+  "x-schema-version": "3.0"
+}

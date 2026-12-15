@@ -1,0 +1,53 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/hypothesis-review-trigger-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "error_attribution": {
+      "anyOf": [
+        {
+          "enum": [
+            "data_omission",
+            "scope_misread",
+            "logic_flaw",
+            "regime_change",
+            "calibration_drift",
+            "unattributable"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Attribution"
+    },
+    "review_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Review Id"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version"
+  ],
+  "title": "HypothesisReviewTriggerRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.HypothesisReviewTriggerRequestV3",
+  "x-schema-version": "3.0"
+}

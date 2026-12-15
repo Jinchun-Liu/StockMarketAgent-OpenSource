@@ -1,0 +1,32 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/deleted-resource.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "deleted_at": {
+      "format": "date-time",
+      "title": "Deleted At",
+      "type": "string"
+    },
+    "resource_id": {
+      "format": "uuid",
+      "title": "Resource Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "resource_id",
+    "deleted_at"
+  ],
+  "title": "DeletedResourceV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.DeletedResourceV3",
+  "x-schema-version": "3.0"
+}

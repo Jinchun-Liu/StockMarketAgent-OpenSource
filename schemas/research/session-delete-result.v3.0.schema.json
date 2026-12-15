@@ -1,0 +1,56 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/session-delete-result.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "deleted_at": {
+      "format": "date-time",
+      "title": "Deleted At",
+      "type": "string"
+    },
+    "deleted_hypothesis_ids": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Deleted Hypothesis Ids",
+      "type": "array"
+    },
+    "pending_purge_items": {
+      "minimum": 0,
+      "title": "Pending Purge Items",
+      "type": "integer"
+    },
+    "retained_hypothesis_ids": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Retained Hypothesis Ids",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "session_id",
+    "deleted_at",
+    "deleted_hypothesis_ids",
+    "retained_hypothesis_ids",
+    "pending_purge_items"
+  ],
+  "title": "SessionDeleteResultV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.SessionDeleteResultV3",
+  "x-schema-version": "3.0"
+}
