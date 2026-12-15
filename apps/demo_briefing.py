@@ -169,3 +169,105 @@ def build_synthetic_premarket_demo() -> Briefing:
         prompt_hash="0" * 64,
         rule_version="demo-rules-v1",
     )
+
+
+async def run_v3_demo() -> dict[str, object]:
+    """Exercise the offline runtime, PIT corrections, recovery and verification."""
+    from decimal import Decimal
+
+    from stock_assistant.contracts import research_v3 as v
+    from stock_assistant.modules.research.v3_corpus import load_disclosures
+    from stock_assistant.modules.research.v3_harness import run_research
+    from stock_assistant.modules.research.v3_review import review
+
+    early = datetime.fromisoformat("2026-10-29T15:00:00+08:00")
+    late = datetime.fromisoformat("2026-11-03T09:00:00+08:00")
+    permissions = v.V3PermissionSet(
+        schema_version="3.0",
+        enabled_plugin_ids=list(v.PLUGIN_IDS),
+        allow_raw_disclosure_text=False,
+        allow_external_model_export=False,
+        allow_governed_web=False,
+    )
+    request = v.ResearchRequestCreateV3(
+        schema_version="3.0",
+        question="远川今年利润涨了, 为什么经营现金反而少了?",
+        subjects=[
+            v.ResearchSubjectRefV3(
+                schema_version="3.0", kind="instrument", ref="XSHE:000999", display_name="远川制造"
+            )
+        ],
+        as_of=early,
+        execution_mode_preference="offline_deterministic",
+    )
+    blocked = await run_research(
+        request,
+        permissions.model_copy(update={"enabled_plugin_ids": []}),
+        session_id=_PREVIOUS_EVENT_ID,
+    )
+    first = await run_research(request, permissions, session_id=_CLUSTER_ID)
+    corrected = await run_research(
+        request.model_copy(update={"as_of": late}), permissions, session_id=_CURRENT_EVENT_ID
+    )
+    restored = await run_research(
+        request, permissions, session_id=_CLUSTER_ID, checkpoint=first.checkpoint
+    )
+    assert not blocked.evidence and blocked.report.completeness_status == "insufficient_evidence"
+    assert all(e.redacted for e in first.evidence.values())
+    assert restored.report == first.report
+    assert first.report.completeness_status == "partial"
+    assert [m.value for m in first.report.summary_30s.metrics] == [72, 60, -38]
+    assert [m.value for m in corrected.report.summary_30s.metrics] == [78, 65, -32]
+    assert [d.score for d in first.report.quality_dimensions] == [Decimal("0.0"), None]
+    card = v.HypothesisCardV3(
+        schema_version="3.0",
+        source_session_id=_CLUSTER_ID,
+        source_report_version=1,
+        proposition="全年经营现金流与合并净利润之比至少达到九成。",
+        metric_expression="ocf/np",
+        comparison_operator=">=",
+        threshold_value=Decimal("0.9"),
+        applicability_condition="合并净利润为正",
+        trigger_kind="disclosure_event",
+        target_period="2026FY",
+        ruling_sources=["synthetic-disclosures"],
+        prior_probability=Decimal("0.65"),
+        evidence_ids=["yc26r1:cash", "yc26r1:profit"],
+        hypothesis_id=_BRIEFING_ID,
+        established_at=early,
+        rule_version=1,
+        status="pending",
+        reviews=[],
+    )
+    annual = {
+        d.variant: review(card, d, d.known_at)
+        for d in load_disclosures()
+        if d.company_id == "demo-yuanchuan" and d.period == "2026FY"
+    }
+    standard = annual["standard"]
+    assert standard.ruling == "satisfied" and standard.brier_error == Decimal("0.1225")
+    assert annual["negative_profit"].ruling == "not_applicable"
+    return {
+        "company": "远川制造",
+        "mode": first.report.model_mode,
+        "data": first.report.data_authenticity,
+        "rights_block": blocked.report.completeness_status,
+        "original": first.report.summary_30s.core_answer,
+        "corrected": corrected.report.summary_30s.core_answer,
+        "checkpoint_recovered": True,
+        "completeness": first.report.completeness_status,
+        "dimensions": [
+            str(d.score) if d.score is not None else None for d in first.report.quality_dimensions
+        ],
+        "annual": standard.post_mortem.what_changed,
+        "ruling": standard.ruling,
+        "brier": str(standard.brier_error),
+        "negative_profit": annual["negative_profit"].ruling,
+    }
+
+
+if __name__ == "__main__":
+    import asyncio
+    import json
+
+    print(json.dumps(asyncio.run(run_v3_demo()), ensure_ascii=False))

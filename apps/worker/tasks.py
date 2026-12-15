@@ -183,6 +183,7 @@ from stock_assistant.platform.db.research import (
 from stock_assistant.platform.db.research_web_retrieval import (
     PostgresResearchWebRetrievalReceiptRepository,
 )
+from stock_assistant.platform.db.v3_worker import ResearchWorker
 from stock_assistant.platform.discovery.cninfo import CninfoSourceDiscovery
 from stock_assistant.platform.discovery.tavily import TavilyDiscoveryError, TavilySourceDiscovery
 from stock_assistant.platform.llm.deepseek import DeepSeekProviderError, build_deepseek_provider
@@ -2112,6 +2113,9 @@ def postmarket_outcome() -> WireResult:
 def bind_research_worker_v3(worker: ResearchWorkerV3Port) -> None:
     """Install the process-local application service during Celery worker startup."""
     celery_app.research_worker_v3 = worker
+
+
+bind_research_worker_v3(ResearchWorker())
 
 
 def _research_worker_v3() -> ResearchWorkerV3Port:

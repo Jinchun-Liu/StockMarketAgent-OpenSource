@@ -1,10 +1,36 @@
 """Durable asynchronous tasks and fail-closed periodic scheduling."""
 
-from celery import Celery
+import asyncio
+from typing import Any
+
+from celery import Celery, bootsteps
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from apps.worker.schedule_policy import TIMEZONE
 from stock_assistant.config import get_settings
-from stock_assistant.platform.runtime import valkey_urls_from_environment
+from stock_assistant.platform.db.v3_assets import reconcile_tombstones
+from stock_assistant.platform.runtime import (
+    database_url_from_environment,
+    valkey_urls_from_environment,
+)
+
+
+async def _restore_before_work() -> None:
+    engine = create_async_engine(
+        database_url_from_environment(get_settings().database_url.get_secret_value())
+    )
+    try:
+        await reconcile_tombstones(engine)
+    finally:
+        await engine.dispose()
+
+
+class ReconcileResearch(bootsteps.StartStopStep):  # type: ignore[misc]  # Celery has no stubs.
+    """Finish restoration before Celery's consumer starts accepting jobs."""
+
+    def start(self, worker: Any) -> None:
+        asyncio.run(_restore_before_work())
+
 
 settings = get_settings()
 settings.assert_safe_production()
@@ -23,6 +49,8 @@ celery_app = Celery(
     backend=valkey_urls.result_backend,
     include=["apps.worker.tasks"],
 )
+if not settings.enable_r2_private_preview:
+    celery_app.steps["worker"].add(ReconcileResearch)
 celery_app.conf.update(
     timezone=settings.timezone,
     enable_utc=True,

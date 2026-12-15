@@ -24,9 +24,11 @@ from apps.api.v3_identity import (
 )
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.common.time import utc_now
+from stock_assistant.config import get_settings
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.contracts.api import ApiResponse, ResponseMeta
 from stock_assistant.modules.research import v3_catalog
+from stock_assistant.modules.research.v3_review import REPLAY_CUTOFFS, ReviewChange
 from stock_assistant.modules.research.v3_workbench import preflight as check_conflicts
 from stock_assistant.modules.research.v3_workbench import resolved_request
 from stock_assistant.ports.research_v3 import ResearchWorkbenchV3Port
@@ -126,12 +128,25 @@ def switch(
 
 
 @router.patch("/permissions", response_model=ApiResponse[v.V3PermissionSet])
-def permissions(
+async def permissions(
     request: Request,
     principal: V3PrincipalDependency,
     body: v.V3PermissionPatchRequest,
     idempotency_key: IdempotencyKey,
 ) -> ApiResponse[v.V3PermissionSet]:
+    if hasattr(request.app.state, "db_engine"):
+        from stock_assistant.platform.db.v3_access import change_permissions
+
+        return _response(
+            request,
+            await change_permissions(
+                request.app.state.db_engine,
+                principal,
+                request.state.grant_ceiling,
+                body,
+                idempotency_key,
+            ),
+        )
     return _response(request, patch_permissions(request, principal, body, idempotency_key))
 
 
@@ -291,6 +306,20 @@ async def patch_plugin(
     plugin_id: v.PluginIdV3,
 ) -> ApiResponse[v.PluginStatusV3]:
     payload = v.PluginChangeV3(schema_version="3.0", plugin_id=plugin_id, body=body)
+    if hasattr(request.app.state, "db_engine"):
+        from stock_assistant.platform.db.v3_access import change_permissions
+
+        updated = await change_permissions(
+            request.app.state.db_engine,
+            principal,
+            request.state.grant_ceiling,
+            payload,
+            idempotency_key,
+        )
+        catalog = v3_catalog.plugins(principal.model_copy(update={"permissions": updated}))
+        return _response(
+            request, next(item for item in catalog.items if item.plugin_id == plugin_id)
+        )
     data = await _service(request).patch_plugin(_call(request, principal, payload, idempotency_key))
     return _response(request, data)
 
@@ -641,8 +670,14 @@ async def review_hypothesis(
     body: v.HypothesisReviewTriggerRequestV3,
     hypothesis_id: UUID,
 ) -> ApiResponse[v.HypothesisReviewRecordV3]:
-    payload = v.ResourceChangeV3[v.HypothesisReviewTriggerRequestV3](
-        schema_version="3.0", resource_id=hypothesis_id, body=body
+    replay = request.headers.get("X-V3-Synthetic-Replay")
+    if replay is not None:
+        if get_settings().app_env == "production":
+            raise ApplicationError(ErrorCode.PERMISSION_DENIED, "SYNTHETIC_REPLAY_DISABLED")
+        if replay not in REPLAY_CUTOFFS:
+            raise ApplicationError(ErrorCode.UNPROCESSABLE, "UNKNOWN_SYNTHETIC_SCENARIO")
+    payload = ReviewChange(
+        schema_version="3.0", resource_id=hypothesis_id, body=body, synthetic_replay=replay
     )
     data = await _service(request).review_hypothesis(
         _call(request, principal, payload, idempotency_key)
@@ -728,10 +763,13 @@ async def toggle_lesson(
     response_model=ApiResponse[v.SessionDeletionPreviewV3],
 )
 async def deletion_preview(
-    request: Request, principal: V3PrincipalDependency, session_id: UUID
+    request: Request, principal: V3PrincipalDependency, session_id: UUID, response: Response
 ) -> ApiResponse[v.SessionDeletionPreviewV3]:
     payload = v.SessionQueryV3(schema_version="3.0", session_id=session_id)
     data = await _service(request).deletion_preview(_call(request, principal, payload))
+    response.headers["X-V3-Linked-Hypothesis-Count"] = str(
+        getattr(data, "linked_count", len(data.linked_hypotheses))
+    )
     return _response(request, data)
 
 

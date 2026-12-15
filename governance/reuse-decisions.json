@@ -3,6 +3,24 @@
   "schema_version": "1.0",
   "decisions": [
     {
+      "id": "v3-materials-and-report-delivery-2026-12-15",
+      "capability": "owner-scoped-financial-material-reading-and-a4-delivery",
+      "status": "accepted",
+      "record": "THIRD_PARTY.md",
+      "final_decision": "adapt",
+      "default_route": "Use maintained decoders and PDF layout primitives. Apply selection, confidence checks and evidence permissions at the workbench boundary.",
+      "credible_candidates_available": true,
+      "contains_custom_build": true,
+      "custom_build_gaps": ["Financial cell provenance and confidence gates", "Bound-value A4 charts and evidence footnotes"],
+      "candidates": [
+        {"name": "ReportLab", "source_url": "https://www.reportlab.com/", "snapshot": "4.5.1", "license": "BSD-3-Clause", "credible": true, "decision": "adopt", "reason": "A4 PDF drawing with standard CJK CID font support and explicit page control."},
+        {"name": "openpyxl", "source_url": "https://openpyxl.readthedocs.io/", "snapshot": "3.1.5", "license": "MIT", "credible": true, "decision": "adopt", "reason": "Read-only workbook parsing retains source cell addresses."},
+        {"name": "Pillow", "source_url": "https://python-pillow.org/", "snapshot": "12.3.0", "license": "MIT-CMU", "credible": true, "decision": "adopt", "reason": "Local image decoding and segmentation without third-party uploads."},
+        {"name": "Tesseract OCR", "source_url": "https://github.com/tesseract-ocr/tesseract", "snapshot": "system executable", "license": "Apache-2.0", "credible": true, "decision": "adapt", "reason": "Optional bounded local OCR with low-confidence numbers quarantined."}
+      ],
+      "third_party_registry_terms": ["ReportLab", "openpyxl", "Pillow", "Tesseract OCR"]
+    },
+    {
       "id": "r2-private-web-preview-2026-08-28",
       "capability": "authenticated-private-synthetic-r2-web-and-aws-preview",
       "status": "accepted",

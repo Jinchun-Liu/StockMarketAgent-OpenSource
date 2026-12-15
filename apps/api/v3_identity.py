@@ -258,7 +258,7 @@ def _cognito(settings: Settings, state: _IdentityState) -> CognitoAuthorizationV
     return state.authorizer
 
 
-async def require_v3_principal(
+async def _authenticate(
     request: Request,
     response: Response,
     bearer: Annotated[HTTPAuthorizationCredentials | None, Security(_BEARER)],
@@ -304,6 +304,25 @@ async def require_v3_principal(
     )
     with state.lock:
         return state.persona(user.principal_sha256, user.username, grants)
+
+
+def grant_ceiling(principal: V3PersonaSummary) -> V3PermissionSet:
+    return _local_grants(principal.actor_id) if _local(get_settings()) else principal.permissions
+
+
+async def require_v3_principal(
+    request: Request,
+    response: Response,
+    bearer: Annotated[HTTPAuthorizationCredentials | None, Security(_BEARER)],
+    cookie: Annotated[str | None, Security(_SESSION)],
+) -> V3PersonaSummary:
+    from stock_assistant.platform.db.v3_access import current
+
+    principal = await _authenticate(request, response, bearer, cookie)
+    request.state.grant_ceiling = grant_ceiling(principal)
+    if hasattr(request.app.state, "db_engine"):
+        return await current(request.app.state.db_engine, principal)
+    return principal
 
 
 async def refresh_v3_principal(request: Request) -> V3PersonaSummary:

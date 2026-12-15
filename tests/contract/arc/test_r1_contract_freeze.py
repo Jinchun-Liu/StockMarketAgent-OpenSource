@@ -877,6 +877,9 @@ def test_new_schema_registry_is_exact_and_existing_bytes_remain_frozen() -> None
     assert {item["name"] for item in registry["events"]} == {
         "com.stockassistant.behavior.band_transition.v1",
         "com.stockassistant.research.report.ready.v1",
+        "com.stockassistant.research_v3.run_event.v3",
+        "com.stockassistant.research_v3.report_published.v3",
+        "com.stockassistant.research_v3.hypothesis_reviewed.v3",
     }
     assert {item["id"] for item in _load(Path("governance/metrics.json"))["metrics"]} >= {
         "metric:product.attention-risk-index:v1",

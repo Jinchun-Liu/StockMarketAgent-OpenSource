@@ -1,0 +1,80 @@
+"""Paid transport fault boundaries. No network request leaves the mock transport."""
+
+from decimal import Decimal
+from time import monotonic
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from stock_assistant.platform.llm.openai_responses import (
+    OpenAIResponsesAdapter,
+    PriceTable,
+    ProviderFailure,
+)
+
+
+def adapter() -> OpenAIResponsesAdapter:
+    return OpenAIResponsesAdapter(
+        api_key="mocked",
+        prices=PriceTable("test", Decimal(2), Decimal(5), Decimal(1)),
+        reserve=AsyncMock(side_effect=["first", "second", "third"]),
+        settle=AsyncMock(),
+        hold=AsyncMock(),
+    )
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout])
+async def test_n04a01_provably_unsent_releases_before_retry(error, monkeypatch):
+    waits = AsyncMock()
+    monkeypatch.setattr("stock_assistant.platform.llm.openai_responses.asyncio.sleep", waits)
+    model = adapter()
+    calls = []
+
+    def send(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise error("not transmitted")
+        return httpx.Response(200, json={"usage": {"input_tokens": 10, "output_tokens": 2}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as client:
+        await model._send(client, AsyncMock(), {"input": "test"}, monotonic() + 5)
+    assert model.retries == 1 and len(calls) == 2
+    waits.assert_awaited_once_with(0.5)
+    model.hold.assert_not_awaited()
+    assert [c.args for c in model.settle.await_args_list] == [
+        ("first", Decimal(0)),
+        ("second", Decimal("0.00003")),
+    ]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ReadError,
+        httpx.RemoteProtocolError,
+        httpx.WriteError,
+        ConnectionResetError,
+        TimeoutError,
+        httpx.ReadTimeout,
+        httpx.WriteTimeout,
+    ],
+)
+async def test_n04a01_uncertain_delivery_holds_without_reissue(error, monkeypatch):
+    waits = AsyncMock()
+    monkeypatch.setattr("stock_assistant.platform.llm.openai_responses.asyncio.sleep", waits)
+    model = adapter()
+    received = []
+
+    def send(request):
+        received.append(request.content)
+        raise error("response lost after acceptance")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(send)) as client:
+        with pytest.raises(ProviderFailure, match="AMBIGUOUS_HOLD"):
+            await model._send(client, AsyncMock(), {"input": "test"}, monotonic() + 5)
+    assert model.retries == 0 and len(received) == 1
+    waits.assert_not_awaited()
+    model.reserve.assert_awaited_once()
+    model.hold.assert_awaited_once_with("first")
+    model.settle.assert_not_awaited()

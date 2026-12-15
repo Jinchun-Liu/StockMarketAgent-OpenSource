@@ -185,3 +185,17 @@ def load_benchmark() -> tuple[BenchmarkItemV3, ...]:
     """Load labels separately so ordinary evidence retrieval never imports answers."""
     path = runtime_resource_path("research_v3/benchmark.v3.json")
     return TypeAdapter(tuple[BenchmarkItemV3, ...]).validate_json(path.read_bytes())
+
+
+def annual_disclosure(
+    company: str, period: str, as_of: datetime, *, negative_profit: bool = False
+) -> SyntheticDisclosureV3 | None:
+    """Choose the scenario before selecting the latest revision visible at the cutoff."""
+    return next(
+        (
+            doc
+            for doc in visible_disclosures(as_of, negative_profit=negative_profit)
+            if doc.company_id == company and doc.period == period and doc.scope == "consolidated"
+        ),
+        None,
+    )

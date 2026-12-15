@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 NPM ?= npm
-PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,$(if $(wildcard .venv/Scripts/python.exe),.venv/Scripts/python.exe,python3))
 PYTEST ?= $(PYTHON) -m pytest
 RUFF ?= $(PYTHON) -m ruff
 MYPY ?= $(PYTHON) -m mypy
@@ -75,6 +75,7 @@ doctor:
 
 demo:
 	@$(PYTHON) -m scripts.project_tasks demo
+	@$(PYTHON) -m apps.demo_briefing
 
 install:
 	UV_CACHE_DIR="$(UV_CACHE_DIR)" $(UV) sync --frozen --extra dev --extra data

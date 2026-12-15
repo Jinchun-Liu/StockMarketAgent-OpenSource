@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from datetime import time as wall_time
 from typing import Final
-from uuid import UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from botocore.exceptions import ClientError, HTTPClientError
@@ -27,6 +27,7 @@ from apps.scheduler.requests import (
 )
 from apps.worker.celery_app import celery_app
 from apps.worker.schedule_policy import schedule_doctor
+from apps.worker.task_names import TASK_NAMES
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.config import get_settings
 from stock_assistant.contracts.common import MutationContext
@@ -44,11 +45,14 @@ from stock_assistant.contracts.research import (
     ResearchGenerateTaskRequest,
     ResearchSessionMutationRequest,
 )
+from stock_assistant.contracts.research_v3 import ResearchJobV3
 from stock_assistant.contracts.storage import ObjectDeleteRequest
 from stock_assistant.platform.db.research import (
     RESEARCH_MAX_JOB_ATTEMPTS,
     PostgresResearchRepository,
 )
+from stock_assistant.platform.db.research_v3 import PostgresResearchV3
+from stock_assistant.platform.db.v3_assets import reconcile_tombstones
 from stock_assistant.platform.object_store.minio_store import MinioObjectStore
 from stock_assistant.platform.object_store.s3_store import S3ObjectStore
 from stock_assistant.platform.research.synthetic_global_events import (
@@ -378,6 +382,44 @@ def due_dispatches(run_at: datetime, dispatched: set[str]) -> tuple[tuple[str, b
     return ()
 
 
+def _send_v3(name: str, job: ResearchJobV3) -> None:
+    celery_app.signature(
+        TASK_NAMES[name], args=(job.model_dump(mode="json"),), immutable=True
+    ).apply_async(task_id=str(job.job_id))
+
+
+async def dispatch_v3_outbox_once(run_at: datetime, *, maintenance: bool = False) -> int:
+    """Send under the outbox row lock. Lease fencing handles a crash after broker delivery."""
+    settings = get_settings()
+    engine = create_async_engine(
+        database_url_from_environment(settings.database_url.get_secret_value())
+    )
+    try:
+        await reconcile_tombstones(engine)
+        count = await PostgresResearchV3(engine).relay(
+            lambda job: _send_v3("research_v3_execute_run", job)
+        )
+    finally:
+        await engine.dispose()
+    if maintenance:
+        hour = run_at.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+        for name in ("research_v3_verify_due_hypotheses", "research_v3_purge_expired_assets"):
+            key = f"{name}:{hour.isoformat()}"
+            job_id = uuid5(NAMESPACE_URL, key)
+            _send_v3(
+                name,
+                ResearchJobV3(
+                    schema_version="3.0",
+                    job_id=job_id,
+                    correlation_id=job_id,
+                    enqueued_at=run_at,
+                    idempotency_key=key,
+                    as_of=run_at,
+                ),
+            )
+    return count
+
+
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture-once", action="store_true")
@@ -416,14 +458,19 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     settings = get_settings()
     settings.assert_safe_production()
-    if not settings.enable_r1_fixture and not (
-        settings.enable_r2_synthetic_research
-        or settings.enable_r2_real_research
-        or settings.enable_r2_private_preview
+    if (
+        not settings.enable_v3_local_workbench
+        and not settings.enable_r1_fixture
+        and not (
+            settings.enable_r2_synthetic_research
+            or settings.enable_r2_real_research
+            or settings.enable_r2_private_preview
+        )
     ):
         raise ApplicationError(ErrorCode.PRECONDITION_FAILED, "SYNTHETIC_RUNTIME_DISABLED")
     dispatched: set[str] = set()
     last_global_event_refresh: datetime | None = None
+    last_v3_maintenance: datetime | None = None
     while True:
         run_at = datetime.now(_SHANGHAI)
         if settings.enable_r2_synthetic_research and global_event_refresh_due(
@@ -431,6 +478,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         ):
             dispatch_global_event_refresh(run_at)
             last_global_event_refresh = run_at
+        if settings.enable_v3_local_workbench:
+            due = (
+                last_v3_maintenance is None
+                or (run_at - last_v3_maintenance).total_seconds() >= 3600
+            )
+            try:
+                asyncio.run(dispatch_v3_outbox_once(run_at, maintenance=due))
+            except Exception as error:
+                # Keep R1/R2 active during a broker failure. The outbox remains pending.
+                _LOGGER.warning("v3 dispatch deferred (%s)", type(error).__name__)
+            else:
+                if due:
+                    last_v3_maintenance = run_at
         asyncio.run(dispatch_research_outbox_once(run_at))
         asyncio.run(maintain_research_lifecycle_once(run_at))
         if settings.enable_r1_fixture:

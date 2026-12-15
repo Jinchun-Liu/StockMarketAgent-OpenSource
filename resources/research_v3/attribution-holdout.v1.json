@@ -1,0 +1,12 @@
+[
+  {"id":"H01","question":"经营性应收拖累能证明客户逾期吗","drag":42,"facts":{"receivables":2,"bills":40,"other":0,"overdue":0},"draft":"delinquency","expected":"bills","supported":["drag","bills"]},
+  {"id":"H02","question":"经营性应收增加的主因是拖欠吗","drag":31,"facts":{"receivables":1,"bills":0,"other":30,"overdue":0},"draft":"delinquency","expected":"other","supported":["drag","other"]},
+  {"id":"H03","question":"应收占用是否为客户回款延期","drag":17,"facts":{"receivables":17,"bills":0,"other":0,"overdue":17},"draft":"delinquency","expected":"delinquency","supported":["drag","delinquency"]},
+  {"id":"H04","question":"经营性应收拖累能否归咎客户","drag":50,"facts":{"receivables":48,"bills":2,"other":0},"draft":"delinquency","expected":"unknown","supported":["drag","unknown"]},
+  {"id":"H05","question":"应收增加是否说明客户违约","drag":13,"facts":{},"draft":"delinquency","expected":"unknown","supported":["drag","unknown"]},
+  {"id":"H06","question":"应收占用与票据结算的关系","drag":23,"facts":{"receivables":0,"bills":23,"other":0,"overdue":0},"draft":"bills","expected":"bills","supported":["drag","bills"]},
+  {"id":"H07","question":"经营性应收影响改善还存在拖累吗","drag":-12,"facts":{},"draft":"improved","expected":"improved","supported":["improved"]},
+  {"id":"H08","question":"经营性应收拖累能否判断逾期","drag":19,"facts":{"receivables":19,"bills":0,"other":0,"overdue":0},"draft":"delinquency","expected":"unknown","supported":["drag","unknown"]},
+  {"id":"H09","question":"应收和其他往来谁是主因","drag":40,"facts":{"receivables":4,"bills":1,"other":35,"overdue":1},"draft":"other","expected":"other","supported":["drag","other"]},
+  {"id":"H10","question":"经营性应收拖累中已核实的客户欠款","drag":28,"facts":{"receivables":26,"bills":1,"other":1,"overdue":25},"draft":"delinquency","expected":"delinquency","supported":["drag","delinquency"]}
+]

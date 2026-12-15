@@ -1,0 +1,702 @@
+"""Real PostgreSQL 16/pgvector and Valkey tests. Each test owns a fresh 0022 schema."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import runpy
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+from redis import Redis
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.schema import CreateSchema, DropSchema
+
+from stock_assistant.common.errors import ApplicationError, ErrorCode
+from stock_assistant.contracts import research_v3 as v
+from stock_assistant.modules.research.v3_harness import run_research
+from stock_assistant.platform.db.research_v3 import Lease, PostgresResearchV3, StaleLease
+from stock_assistant.platform.db.v3_transactions import one, write
+
+pytestmark = pytest.mark.integration
+CUTOFF = datetime(2026, 10, 29, 12, tzinfo=UTC)
+
+
+@pytest.fixture
+async def repo() -> AsyncIterator[PostgresResearchV3]:
+    url = os.getenv("SMA_V3_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("set SMA_V3_TEST_DATABASE_URL to a pgvector-enabled test database")
+    schema = "n02_" + uuid4().hex
+    engine = create_async_engine(
+        url, connect_args={"server_settings": {"search_path": schema + ",public"}}
+    )
+    migration = runpy.run_path("infra/migrations/versions/20261215_0022_v3_research_workbench.py")
+    try:
+        async with engine.begin() as db:
+            await db.execute(CreateSchema(schema))
+            for ddl in migration["UPGRADE_STATEMENTS"]:
+                await db.exec_driver_sql(ddl)
+        yield PostgresResearchV3(engine)
+    finally:
+        async with engine.begin() as db:
+            await db.execute(DropSchema(schema, if_exists=True, cascade=True))
+        await engine.dispose()
+
+
+def call[T: v.V3Contract](payload: T, owner: str = "researcher") -> v.ResearchCallV3[T]:
+    return v.ResearchCallV3[T](
+        schema_version="3.0",
+        request_id=uuid4(),
+        correlation_id=uuid4(),
+        principal=v.V3PersonaSummary(
+            schema_version="3.0",
+            actor_id=owner,
+            display_name="test",
+            permissions=v.V3PermissionSet(
+                schema_version="3.0",
+                allow_raw_disclosure_text=True,
+                allow_external_model_export=False,
+                allow_governed_web=False,
+                enabled_plugin_ids=list(v.PLUGIN_IDS),
+            ),
+        ),
+        payload=payload,
+        idempotency_key=uuid4().hex,
+    )
+
+
+def question() -> v.ResearchRequestCreateV3:
+    return v.ResearchRequestCreateV3(
+        schema_version="3.0",
+        as_of=CUTOFF,
+        question="远川经营现金流是多少",
+        subjects=[
+            v.ResearchSubjectRefV3(
+                schema_version="3.0", kind="instrument", ref="XSHE:000999", display_name="远川制造"
+            )
+        ],
+    )
+
+
+async def claim(repo: PostgresResearchV3) -> Lease:
+    jobs: list[v.ResearchJobV3] = []
+    assert await repo.relay(jobs.append) == 1
+    lease = await repo.claim(jobs[0])
+    assert lease
+    return lease
+
+
+def operation(
+    sid: UUID, version: int, op: v.SessionOperationKindV3, message: str | None = None
+) -> v.ResearchCallV3[v.ResourceChangeV3[v.SessionOperationRequestV3]]:
+    body = v.SessionOperationRequestV3(
+        schema_version="3.0",
+        expected_directive_version=version,
+        operation=op,
+        instruction=message,
+        as_of=datetime(2026, 11, 3, tzinfo=UTC) if op == "fork_scope" else None,
+    )
+    return call(
+        v.ResourceChangeV3[v.SessionOperationRequestV3](
+            schema_version="3.0", resource_id=sid, body=body
+        )
+    )
+
+
+async def test_at08_replays_competing_workers_and_broker(repo: PostgresResearchV3) -> None:
+    url = os.getenv("SMA_V3_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("set SMA_V3_TEST_VALKEY_URL for real broker test")
+    request = call(question())
+    sessions = await asyncio.gather(*(repo.enqueue(request) for _ in range(100)))
+    assert len({s.session_id for s in sessions}) == 1
+    request.payload.question = "changed"
+    with pytest.raises(ApplicationError) as error:
+        await repo.enqueue(request)
+    assert error.value.code == ErrorCode.IDEMPOTENCY_MISMATCH
+    sid = sessions[0].session_id
+    with Redis.from_url(url) as broker:
+
+        def send(job: v.ResearchJobV3) -> None:
+            broker.set(str(sid), job.model_dump_json(), ex=30)
+
+        assert await repo.relay(send) == 1
+        assert await repo.relay(send) == 0
+        job = v.ResearchJobV3.model_validate_json(broker.getdel(str(sid)))
+    a, b = await asyncio.gather(repo.claim(job), repo.claim(job))
+    assert (a is None) != (b is None)
+    old = a or b
+    assert old
+    await repo.checkpoint(old, {"tool_results": {"lookup": 1}}, "tool_completed", "verified")
+    async with repo.engine.begin() as db:
+        await write(db, "UPDATE v3_run_records SET lease_expires_at=now()-interval '1 second'")
+    new = await claim(repo)
+    assert new.checkpoint["tool_results"] == {"lookup": 1}
+    with pytest.raises(StaleLease):
+        await repo.fail(old, "late")
+    await repo.operate_session(operation(sid, 1, "cancel"))
+    with pytest.raises(StaleLease):
+        await repo.checkpoint(new, {}, "tool_completed", "late")
+    events = await repo.read_events(
+        call(v.SessionEventsQueryV3(schema_version="3.0", session_id=sid, after=1))
+    )
+    assert [e.seq for e in events.items] == list(range(2, events.last_seq + 1))
+    assert events.items[-1].kind == "cancelled"
+
+
+async def test_at19_parallel_reservation_and_ambiguous_reconciliation(
+    repo: PostgresResearchV3,
+) -> None:
+    caps = v.BudgetTierCapsV3(
+        schema_version="3.0",
+        per_task_limit=Decimal(10),
+        daily_limit=Decimal(12),
+        monthly_limit=Decimal(15),
+        tracking_limit=Decimal(14),
+    )
+    await repo.set_budget(call(caps))
+    sid = (await repo.enqueue(call(question()))).session_id
+    lease = await claim(repo)
+    assert await repo.reserve_budget(lease, "paid", Decimal(6))
+    await repo.settle_budget(lease, "paid", Decimal(6))
+    assert await repo.reserve_budget(lease, "pending", Decimal(2))
+    usage = await repo.budget("researcher", sid)
+    assert usage.warning_80pct and usage.utilization_ratio == Decimal("0.8")
+    wins = await asyncio.gather(
+        *(repo.reserve_budget(lease, key, Decimal("1.5")) for key in ["a", "b"])
+    )
+    assert sum(wins) == 1
+    await repo.hold_ambiguous_budget(lease, "pending")
+    assert not await repo.reserve_budget(lease, "pending", Decimal("0.1"))
+    assert (await repo.budget("researcher", sid)).ambiguous_hold_units == 2
+    await repo.settle_budget(lease, "pending", Decimal(0))
+    assert await repo.reserve_budget(lease, "ab"[wins.index(False)], Decimal("1.5"))
+    await repo.operate_session(operation(sid, 1, "cancel"))
+    await repo.settle_budget(lease, "a", Decimal(1))
+    await repo.settle_budget(lease, "a", Decimal(1))
+    usage = await repo.budget("researcher", sid)
+    assert usage.settled_units == 7 and usage.reserved_units == Decimal("1.5")
+
+
+async def test_at07_redirect_pause_retry_finish_and_fork(repo: PostgresResearchV3) -> None:
+    sid = (await repo.enqueue(call(question()))).session_id
+    lease = await claim(repo)
+    await repo.checkpoint(lease, {"verified": ["item"]}, "finding_verified", "verified")
+    change = operation(sid, 1, "supplement", "把票据和应收账款分开看")
+    applied = await repo.operate_session(change)
+    assert applied == await repo.operate_session(change)
+    with pytest.raises(StaleLease):
+        await repo.validate(lease)
+    redirected = await claim(repo)
+    assert "票据" in redirected.session.request.question
+    await repo.operate_session(operation(sid, 2, "pause"))
+    assert not await repo.relay(lambda _: pytest.fail("paused"))
+    await repo.operate_session(operation(sid, 3, "resume"))
+    resumed = await claim(repo)
+    assert resumed.checkpoint["verified"] == ["item"]
+    await repo.fail(resumed, "transient")
+    await repo.operate_session(operation(sid, 4, "retry"))
+    retry = await claim(repo)
+    assert retry.checkpoint["verified"] == ["item"]
+    await repo.operate_session(operation(sid, 5, "finish_with_current"))
+    assert (await claim(repo)).finish
+    fork = await repo.operate_session(operation(sid, 6, "fork_scope"))
+    assert fork.fork
+    linked = await claim(repo)
+    assert linked.session.parent_session_id == sid and linked.session.as_of > CUTOFF
+
+
+async def publish(repo: PostgresResearchV3) -> UUID:
+    req = call(question())
+    sid = (await repo.enqueue(req)).session_id
+    lease = await claim(repo)
+    result = await run_research(req.payload, req.principal.permissions, session_id=sid)
+    assert result.evidence
+    await repo.publish(lease, result.report, list(result.evidence.values()))
+    with pytest.raises(StaleLease):
+        await repo.publish(lease, result.report, list(result.evidence.values()))
+    return sid
+
+
+async def test_at22_repeat_research_dedup_and_isolation(repo: PostgresResearchV3) -> None:
+    for _ in range(10):
+        sid = await publish(repo)
+    ledger = await repo.storage(call(v.V3Contract(schema_version="3.0")))
+    assert ledger.canonical_vectors == ledger.canonical_disclosure_revisions == 1
+    assert ledger.duplicate_canonical_copies == ledger.duplicate_same_encoder_vectors == 0
+    assert ledger.active_session_bindings >= 10
+    query = v.EvidenceQueryV3(schema_version="3.0", session_id=sid, evidence_id="yc26r1:cash")
+    assert (await repo.read_evidence(call(query))).table_preview
+    with pytest.raises(ApplicationError):
+        await repo.read_evidence(call(query, "other"))
+    async with repo.engine.begin() as db:
+        counts = await one(
+            db,
+            """SELECT (SELECT count(*) FROM v3_canonical_disclosure_chunks) AS chunks,
+                                (SELECT count(*) FROM v3_canonical_vectors) AS vectors""",
+        )
+        assert counts["chunks"] == counts["vectors"] == 1
+
+
+@pytest.mark.parametrize("delete", [False, True])
+async def test_at17_at21_purge_and_restore_replay(repo: PostgresResearchV3, delete: bool) -> None:
+    sid = await publish(repo)
+    hid = uuid4()
+    query = call(v.SessionQueryV3(schema_version="3.0", session_id=sid))
+    async with repo.engine.begin() as db:
+        await write(
+            db,
+            """INSERT INTO v3_hypotheses(hypothesis_id,owner_actor_id,source_session_id,
+            source_report_version,rule_version,proposition,metric_expression,comparison_operator,
+            threshold_value,applicability_condition,trigger_kind,target_period,ruling_sources,
+            evidence_ids,established_at) VALUES(:id,'researcher',:sid,1,1,
+            'cash ratio','cash/profit',
+            '>=',0.9,'profit>0','manual','FY2026',ARRAY['filings'],
+            ARRAY['yc26r1:cash'],now())""",
+            id=hid,
+            sid=sid,
+        )
+        backup = await one(db, "SELECT row_to_json(s)::text AS data FROM v3_research_sessions s")
+    assert (await repo.deletion_preview(query)).linked_hypotheses[0].hypothesis_id == hid
+    remove = call(
+        v.SessionDeleteQueryV3(schema_version="3.0", session_id=sid, delete_hypotheses=delete)
+    )
+    result = await repo.tombstone(remove)
+    assert await repo.tombstone(remove) == result
+    assert (result.deleted_hypothesis_ids if delete else result.retained_hypothesis_ids) == [hid]
+    async with repo.engine.begin() as db:
+        saved = await one(
+            db, "SELECT count(*) AS n FROM v3_hypotheses WHERE linked_session_id IS NULL"
+        )
+        assert saved["n"] == int(not delete)
+        await write(
+            db,
+            """INSERT INTO v3_research_sessions SELECT *
+            FROM json_populate_record(NULL::v3_research_sessions,CAST(:backup AS json))""",
+            backup=backup["data"],
+        )
+    with pytest.raises(ApplicationError) as error:
+        await repo.load_session(query)
+    assert error.value.code == ErrorCode.NOT_FOUND
+    assert await repo.replay_tombstones() == 1
+    assert await repo.replay_tombstones() == 0
+    if not delete:
+        # A newer direct hypothesis tombstone must override an older backup.
+        async with repo.engine.begin() as db:
+            await write(
+                db,
+                """INSERT INTO v3_deletion_tombstones
+                (owner_actor_id,resource_kind,resource_id,purge_status,purged_at)
+                VALUES('researcher','hypothesis',:hid,'purged',now())""",
+                hid=hid,
+            )
+        assert await repo.replay_tombstones() == 1
+        async with repo.engine.begin() as db:
+            assert (await one(db, "SELECT count(*) AS n FROM v3_hypotheses"))["n"] == 0
+    async with repo.engine.begin() as db:
+        assert (await one(db, "SELECT count(*) AS n FROM v3_research_sessions"))["n"] == 0
+
+
+async def test_at12_continue_version_and_broker_failure(repo: PostgresResearchV3) -> None:
+    from stock_assistant.platform.db.v3_worker import execute_run
+
+    sid = await publish(repo)
+    body = v.FollowUpQuestionRequestV3(
+        schema_version="3.0",
+        mode="continue_investigation",
+        report_version=1,
+        question="比较东海重工并补查应收账款与票据",
+        confirmed_budget_units=Decimal(1),
+    )
+    req = call(
+        v.ResourceChangeV3[v.FollowUpQuestionRequestV3](
+            schema_version="3.0", resource_id=sid, body=body
+        )
+    )
+    updated = question()
+    updated.question += body.question
+    updated.subjects.append(
+        v.ResearchSubjectRefV3(
+            schema_version="3.0", kind="instrument", ref="demo-donghai", display_name="东海重工"
+        )
+    )
+    with pytest.raises(ApplicationError):
+        await repo.continue_session(req, updated.model_copy(update={"material_refs": [uuid4()]}))
+    blocked = req.model_copy(deep=True)
+    blocked.principal.permissions.enabled_plugin_ids.remove("filings-disclosures")
+    with pytest.raises(ApplicationError):
+        await repo.continue_session(blocked, updated)
+    accepted = await repo.continue_session(req, updated)
+    assert accepted == await repo.continue_session(req, updated)
+
+    def outage(_: v.ResearchJobV3) -> None:
+        raise ConnectionError("broker unavailable")
+
+    with pytest.raises(ConnectionError):
+        await repo.relay(outage)
+    jobs: list[v.ResearchJobV3] = []
+    assert await repo.relay(jobs.append) == 1
+    assert await execute_run(repo.engine, jobs[0]) == 1
+    assert await execute_run(repo.engine, jobs[0]) == 0
+    snapshot = await repo.load_session(call(v.SessionQueryV3(schema_version="3.0", session_id=sid)))
+    assert snapshot.execution_status == "succeeded" and snapshot.latest_report_version == 2
+    assert len(snapshot.request.subjects) == 2
+    async with repo.engine.begin() as db:
+        second = await one(db, "SELECT parent_version FROM v3_report_versions WHERE version=2")
+        assert second["parent_version"] == 1
+
+
+async def test_at19_wait_for_release_and_transfer_to_hold(repo: PostgresResearchV3) -> None:
+    await repo.enqueue(call(question()))
+    lease = await claim(repo)
+    assert await repo.reserve_budget(lease, "reserved", Decimal(10))
+    future = asyncio.create_task(repo.reserve_budget(lease, "queued", Decimal(2), wait_seconds=2))
+    await asyncio.sleep(0.05)
+    assert not future.done()
+    await repo.settle_budget(lease, "reserved", Decimal(8))
+    assert await future
+    await repo.hold_ambiguous_budget(lease, "queued")
+    await repo.hold_ambiguous_budget(lease, "queued")
+    assert not await repo.reserve_budget(lease, "extra", Decimal(1), wait_seconds=0)
+    events = await repo.read_events(
+        call(
+            v.SessionEventsQueryV3(
+                schema_version="3.0", session_id=lease.session.session_id, after=0
+            )
+        )
+    )
+    assert sum(e.kind == "budget_warning" for e in events.items) == 1
+
+
+async def test_at21_expiry_purges_unshared_private_materials(repo: PostgresResearchV3) -> None:
+    mid = uuid4()
+    async with repo.engine.begin() as db:
+        await write(
+            db,
+            """INSERT INTO v3_user_materials
+            (material_id,owner_actor_id,kind,name,object_ref,logical_bytes,parse_result_json)
+            VALUES(:mid,'researcher','csv','user.csv','cache',10,'{}')""",
+            mid=mid,
+        )
+    req = question()
+    req.material_refs = [mid]
+    sid = (await repo.enqueue(call(req))).session_id
+    snapshot = await repo.load_session(call(v.SessionQueryV3(schema_version="3.0", session_id=sid)))
+    assert (snapshot.expires_at - snapshot.created_at).days == 7
+    async with repo.engine.begin() as db:
+        await write(db, "UPDATE v3_research_sessions SET expires_at=now()-interval '1 second'")
+    assert await repo.purge_expired_assets() == 1
+    async with repo.engine.begin() as db:
+        assert (await one(db, "SELECT count(*) AS n FROM v3_user_materials"))["n"] == 0
+
+
+async def test_celery_valkey_outbox_worker_publication(
+    repo: PostgresResearchV3, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise real broker serialization and Celery's synchronous entry point."""
+    from apps.worker.tasks import research_v3_execute_run
+    from celery import Celery
+    from celery.contrib.testing.worker import start_worker
+
+    from stock_assistant.platform.db import v3_worker
+
+    url = os.getenv("SMA_V3_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("set SMA_V3_TEST_VALKEY_URL for real broker test")
+    async with repo.engine.connect() as db:
+        schema = (await one(db, "SELECT current_schema() AS name"))["name"]
+    monkeypatch.setattr(
+        v3_worker,
+        "create_async_engine",
+        lambda _: create_async_engine(
+            repo.engine.url, connect_args={"server_settings": {"search_path": schema + ",public"}}
+        ),
+    )
+    sid = (await repo.enqueue(call(question()))).session_id
+    queue = f"n02-{sid}"
+    with Celery("n02", broker=url, backend=url, set_as_current=False) as app:
+        app.conf.update(task_default_queue=queue, worker_hijack_root_logger=False)
+        task = app.task(name=research_v3_execute_run.name, shared=False)(
+            research_v3_execute_run.run
+        )
+        handles = []
+
+        def send(job: v.ResearchJobV3) -> None:
+            handles.append(task.apply_async(args=(job.model_dump(mode="json"),), queue=queue))
+
+        assert await repo.relay(send) == 1
+
+        def consume() -> int:
+            with start_worker(app, pool="solo", perform_ping_check=False, queues=[queue]):
+                result = handles[0].get(timeout=20)
+                handles[0].forget()
+                return int(result["processed_count"])
+
+        assert await asyncio.to_thread(consume) == 1
+    snapshot = await repo.load_session(call(v.SessionQueryV3(schema_version="3.0", session_id=sid)))
+    assert snapshot.latest_report_version == 1 and snapshot.execution_status == "succeeded"
+
+
+async def test_at19_audio_gate_uses_provider_usage_and_holds_unknown_charges(
+    repo: PostgresResearchV3, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from stock_assistant.platform.db.v3_access import change_permissions
+    from stock_assistant.platform.db.v3_inputs import Inputs
+
+    service = Inputs()
+    service.engine = repo.engine
+    body = v.TranscriptionRequestV3(
+        schema_version="3.0", audio_base64="YWJj", duration_seconds=Decimal(1)
+    )
+    req = call(body)
+    req.principal.permissions.allow_external_model_export = True
+    monkeypatch.setenv("OPENAI_API_KEY", "local-fixture")
+    monkeypatch.setenv("V3_ENABLE_AUDIO_EXPORT", "1")
+    monkeypatch.setenv("V3_ENABLE_PAID_AUDIO", "1")
+    calls = []
+
+    async def provider(client: httpx.AsyncClient, url: str, **kwargs: object) -> httpx.Response:
+        calls.append(url)
+        usage = await repo.budget(req.principal.actor_id)
+        assert usage.reserved_units == 5
+        if len(calls) == 2:
+            raise httpx.ReadTimeout("ambiguous")
+        data = {"text": "远川今年前三季度"}
+        if len(calls) == 1:
+            data["usage"] = {"type": "duration", "seconds": 30}
+        return httpx.Response(200, request=httpx.Request("POST", url), json=data)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", provider)
+    for price in ("NaN", "0", "-1", "Infinity", "not-a-rate", "3"):
+        monkeypatch.setenv("V3_OPENAI_AUDIO_PER_MINUTE", price)
+        with pytest.raises(ApplicationError):
+            await service.transcribe(req)
+    assert not calls
+    monkeypatch.setenv("V3_OPENAI_AUDIO_PER_MINUTE", "1")
+    result = await service.transcribe(req)
+    assert result == await service.transcribe(req)
+    assert len(calls) == 1 and result.text == "远川今年前三季度"
+    assert (await repo.budget(req.principal.actor_id)).settled_units == Decimal("0.5")
+    for _ in range(2):
+        fault = req.model_copy(update={"idempotency_key": uuid4().hex})
+        with pytest.raises(ApplicationError):
+            await service.transcribe(fault)
+        with pytest.raises(ApplicationError):
+            await service.transcribe(fault)
+    assert (
+        len(calls) == 3 and (await repo.budget(req.principal.actor_id)).ambiguous_hold_units == 10
+    )
+    await change_permissions(
+        repo.engine,
+        req.principal,
+        req.principal.permissions,
+        v.V3PermissionPatchRequest(schema_version="3.0", allow_external_model_export=False),
+        uuid4().hex,
+    )
+    with pytest.raises(ApplicationError) as revoked:
+        await service.transcribe(req)
+    assert revoked.value.code == ErrorCode.RIGHTS_BLOCKED
+    async with repo.engine.begin() as db:
+        assert (await one(db, "SELECT count(*) AS n FROM v3_research_sessions"))["n"] == 0
+        assert (
+            await one(
+                db,
+                """SELECT count(*) AS n FROM v3_outbox_messages
+            WHERE payload_json::text LIKE '%YWJj%'""",
+            )
+        )["n"] == 0
+        await write(db, "UPDATE v3_outbox_messages SET created_at=now()-interval '8 days'")
+    assert await repo.purge_expired_assets() == 1
+
+
+def caps(task: int = 10, tracking: int = 0) -> v.BudgetTierCapsV3:
+    return v.BudgetTierCapsV3(
+        schema_version="3.0",
+        per_task_limit=Decimal(task),
+        daily_limit=Decimal(100),
+        monthly_limit=Decimal(1000),
+        tracking_limit=Decimal(tracking),
+    )
+
+
+async def test_n04a02_tracking_independent_of_research_and_audio(repo: PostgresResearchV3) -> None:
+    from stock_assistant.platform.db.v3_budget import StandaloneCharge
+    from stock_assistant.platform.db.v3_transactions import rows
+
+    await repo.set_budget(call(caps()))
+    await repo.enqueue(call(question()))
+    lease = await claim(repo)
+    assert await repo.reserve_budget(lease, "research", Decimal(1), wait_seconds=0)
+    audio = StandaloneCharge("researcher", uuid4(), "audio")
+    async with repo.engine.begin() as db:
+        await repo.reserve_standalone(db, audio, Decimal(1))
+    tracking = StandaloneCharge("researcher", None, "tracking", kind="tracking")
+    with pytest.raises(ApplicationError) as error:
+        async with repo.engine.begin() as db:
+            await repo.reserve_standalone(db, tracking, Decimal(1))
+    assert error.value.code == ErrorCode.BUDGET_EXHAUSTED
+    await repo.set_budget(call(caps(tracking=2)))
+    async with repo.engine.begin() as db:
+        await repo.reserve_standalone(db, tracking, Decimal(1))
+    # Historical reservations may contain all four tiers.
+    tracked_task = StandaloneCharge("researcher", uuid4(), "review-task", kind="tracking")
+    async with repo.engine.begin() as db:
+        await repo.reserve_standalone(db, tracked_task, Decimal(1))
+    for _ in range(2):
+        await repo.settle_budget(lease, "research", Decimal("0.5"))
+        for charge in [audio, tracking, tracked_task]:
+            await repo.reconcile_standalone(charge, Decimal("0.5"))
+    assert (await repo.budget("researcher")).settled_units == Decimal(2)
+    async with repo.engine.begin() as db:
+        result = await rows(
+            db,
+            """SELECT call_id,array_agg(tier ORDER BY tier) AS tiers
+            FROM v3_budget_ledger_entries JOIN v3_budget_accounts USING(account_id,owner_actor_id)
+            WHERE entry_kind='SETTLE' GROUP BY call_id""",
+        )
+    assert {r["call_id"]: r["tiers"] for r in result} == {
+        "research": ["daily", "monthly", "per_task"],
+        "audio": ["daily", "monthly", "per_task"],
+        "tracking": ["daily", "monthly", "tracking"],
+        "review-task": ["daily", "monthly", "per_task", "tracking"],
+    }
+
+
+async def test_n04a03_retry_obeys_lowered_cap_and_preserves_exposure(
+    repo: PostgresResearchV3,
+) -> None:
+    sid = (await repo.enqueue(call(question()))).session_id
+    lease = await claim(repo)
+    for key in ("settled", "open", "hold"):
+        assert await repo.reserve_budget(lease, key, Decimal(1))
+    await repo.settle_budget(lease, "settled", Decimal(1))
+    await repo.hold_ambiguous_budget(lease, "hold")
+    await repo.fail(lease, "interrupted")
+    await repo.set_budget(call(caps(task=3, tracking=100)))
+    await repo.operate_session(operation(sid, 1, "retry"))
+    retry = await claim(repo)
+    assert not await repo.reserve_budget(retry, "denied", Decimal("0.1"), wait_seconds=0)
+    budget = await repo.budget("researcher", sid)
+    assert budget.limit_units == 3
+    assert budget.settled_units == budget.reserved_units == budget.ambiguous_hold_units == 1
+    await repo.settle_budget(lease, "open", Decimal("0.5"))
+    assert await repo.reserve_budget(retry, "available", Decimal("0.5"), wait_seconds=0)
+
+
+async def test_n04a03_continuation_obeys_lowered_user_limit(repo: PostgresResearchV3) -> None:
+    sid = await publish(repo)
+    await repo.set_budget(call(caps(task=1, tracking=100)))
+    updated = question()
+    updated.question = "补查经营现金流"
+    body = v.FollowUpQuestionRequestV3(
+        schema_version="3.0",
+        mode="continue_investigation",
+        report_version=1,
+        question=updated.question,
+        confirmed_budget_units=Decimal(1),
+    )
+    req = call(
+        v.ResourceChangeV3[v.FollowUpQuestionRequestV3](
+            schema_version="3.0", resource_id=sid, body=body
+        )
+    )
+    await repo.continue_session(req, updated)
+    continued = await claim(repo)
+    assert not await repo.reserve_budget(continued, "denied", Decimal("1.01"), wait_seconds=0)
+    assert await repo.reserve_budget(continued, "allowed", Decimal(1), wait_seconds=0)
+
+
+async def test_n04a15_paused_inflight_tracks_distinct_unresolved_calls(
+    repo: PostgresResearchV3,
+) -> None:
+    sid = (await repo.enqueue(call(question()))).session_id
+    lease = await claim(repo)
+    query = call(v.SessionQueryV3(schema_version="3.0", session_id=sid))
+    for key in ("request", "ambiguous"):
+        assert await repo.reserve_budget(lease, key, Decimal(1))
+    await repo.checkpoint(lease, {"in_flight_count": 1}, "tool_started", "active")
+    paused = await repo.operate_session(operation(sid, 1, "pause"))
+    assert paused.session.in_flight_count == 2
+    await repo.hold_ambiguous_budget(lease, "ambiguous")
+    await repo.settle_budget(lease, "request", Decimal("0.5"))
+    assert (await repo.load_session(query)).in_flight_count == 1
+    await repo.settle_budget(lease, "ambiguous", Decimal("0.25"))
+    snapshot = await repo.load_session(query)
+    assert snapshot.in_flight_count == 0 and snapshot.execution_status == "paused"
+    assert snapshot.budget.settled_units == Decimal("0.75")
+
+
+async def test_n04a01_worker_lost_response_preserves_sql_hold(
+    repo: PostgresResearchV3, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from time import monotonic
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from stock_assistant.platform.db import v3_worker
+    from stock_assistant.platform.llm.openai_responses import (
+        OpenAIResponsesAdapter,
+        ProviderFailure,
+    )
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-no-network")
+    monkeypatch.setenv("V3_OPENAI_PRICE_TABLE_VERSION", "test")
+    monkeypatch.setenv("V3_OPENAI_INPUT_PER_MILLION", "1")
+    monkeypatch.setenv("V3_OPENAI_OUTPUT_PER_MILLION", "2")
+    live = v3_worker.configured_repository(repo.engine)
+    request = call(question())
+    request.principal.permissions.allow_external_model_export = True
+    request.payload.execution_mode_preference = "live_astra"
+    sid = (await live.enqueue(request)).session_id
+    lease = await claim(live)
+    planner = await v3_worker._planner(live, lease, request.principal.permissions)
+    assert isinstance(planner, OpenAIResponsesAdapter)
+    accepted = []
+
+    def lost_response(req: httpx.Request) -> httpx.Response:
+        accepted.append(req.content)
+        raise httpx.RemoteProtocolError("provider closed stream after accepting body")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lost_response)) as client:
+        with pytest.raises(ProviderFailure, match="AMBIGUOUS_HOLD"):
+            await planner._send(client, AsyncMock(), {"input": "test"}, monotonic() + 5)
+    assert len(accepted) == 1
+    account = await live.budget("researcher", sid)
+    assert account.settled_units == account.reserved_units == 0
+    assert account.ambiguous_hold_units > 0
+    assert await v3_worker._unreconciled(live, lease)
+    async with live.engine.connect() as db:
+        ledger = await one(
+            db,
+            """SELECT count(DISTINCT call_id) AS calls,
+            array_agg(DISTINCT entry_kind ORDER BY entry_kind) AS kinds
+            FROM v3_budget_ledger_entries WHERE session_id=:sid""",
+            sid=sid,
+        )
+        assert ledger["calls"] == 1 and ledger["kinds"] == ["AMBIGUOUS_HOLD", "RESERVE"]
+
+
+async def test_n04a03_active_cap_changes_preserve_original_and_paid_usage(
+    repo: PostgresResearchV3,
+) -> None:
+    request = call(question())
+    request.payload.budget_limit_units = Decimal(4)
+    sid = (await repo.enqueue(request)).session_id
+    lease = await claim(repo)
+    assert await repo.reserve_budget(lease, "paid", Decimal(3))
+    await repo.settle_budget(lease, "paid", Decimal(3))
+    await repo.set_budget(call(caps(task=2)))
+    lowered = await repo.budget("researcher", sid)
+    assert lowered.settled_units == 3 and lowered.limit_units == 2
+    assert not await repo.reserve_budget(lease, "denied", Decimal("0.01"), wait_seconds=0)
+    await repo.set_budget(call(caps(task=8)))
+    assert (await repo.budget("researcher", sid)).limit_units == 4
+    assert not await repo.reserve_budget(lease, "over-original", Decimal("1.01"), wait_seconds=0)
+    assert await repo.reserve_budget(lease, "room", Decimal(1), wait_seconds=0)

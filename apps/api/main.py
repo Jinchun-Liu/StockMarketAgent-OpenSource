@@ -29,12 +29,14 @@ from apps.api.routes.research_sessions_v2 import (
     legacy_report_router as research_sessions_v2_legacy_report_router,
 )
 from apps.api.routes.research_sessions_v2 import router as research_sessions_v2_router
-from apps.api.routes.research_v3 import install_problem_schema
+from apps.api.routes.research_v3 import bind_workbench, install_problem_schema
 from apps.api.routes.research_v3 import router as research_v3_router
 from apps.api.routes.today_stream import router as today_stream_router
 from apps.api.runtime import database_url_from_environment
 from stock_assistant.common.errors import ApplicationError
 from stock_assistant.config import get_settings
+from stock_assistant.platform.db.v3_assets import reconcile_tombstones
+from stock_assistant.platform.db.v3_service import Workbench
 
 
 @asynccontextmanager
@@ -51,6 +53,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         b"stockassistant:r1:api-cursor:v1\x00" + password.encode("utf-8")
     ).digest()
     try:
+        if not settings.enable_r2_private_preview:
+            await reconcile_tombstones(engine)
+            bind_workbench(app, Workbench(engine))
         yield
     finally:
         await engine.dispose()
@@ -111,8 +116,15 @@ app.add_middleware(
         "Last-Event-ID",
         "X-Correlation-ID",
         "X-Request-ID",
+        "X-V3-Synthetic-Replay",
     ],
-    expose_headers=["ETag", "Location", "X-Correlation-ID", "X-Request-ID"],
+    expose_headers=[
+        "ETag",
+        "Location",
+        "X-Correlation-ID",
+        "X-Request-ID",
+        "X-V3-Linked-Hypothesis-Count",
+    ],
 )
 app.add_middleware(RequestContextMiddleware)
 app.add_exception_handler(RequestValidationError, validation_error_handler)

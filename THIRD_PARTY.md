@@ -41,6 +41,10 @@ pinned to a release/commit/revision and artifact hash before integration.
 | DVC | selected | dataset/artifact pointers and reproducible pipelines | Apache-2.0 | Git stores pointers/manifests only; rights registry remains authoritative | No |
 | Trafilatura | selected | authorized HTML main-content extraction | Apache-2.0 for selected release | Parser does not fetch; pin a verified permissive release | No |
 | pypdf | adopted runtime dependency | bounded text-only annual report PDF extraction | BSD-3-Clause | `pypdf==6.18.0`, exact wheel/sdist hashes in `uv.lock`; no OCR, encrypted/scanned input fails closed; child process has no credentials and bounded resources | No |
+| ReportLab | adopted runtime dependency | A4 publication with STSong-Light CID text, captions and table pagination | BSD-3-Clause | 4.5.1 locked in `uv.lock`, no font files redistributed | No |
+| openpyxl | adopted runtime dependency | read-only selected XLSX worksheets and cell addresses | MIT | 3.1.5 locked in `uv.lock`, no macro execution | No |
+| Pillow | adopted runtime dependency | PNG/JPEG decoding and local numeric glyph recognition | MIT-CMU | 12.3.0 locked in `uv.lock` | No |
+| Tesseract OCR | optional system executable | OCR of user-provided images | Apache-2.0 | Local installation only, no language data bundled | No |
 | Docling | selected | PDF/Office/XBRL parsing | MIT | Individual OCR/VLM model license; local-only authorized documents | No |
 | PaddleOCR | selected fallback | scanned Chinese document OCR | Apache-2.0 code | Model/data license and numeric OCR gold test | No |
 | RapidFuzz | selected | bounded title/entity fuzzy matching | MIT | Candidate matching only; deterministic thresholds/version | No |

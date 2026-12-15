@@ -1,0 +1,221 @@
+"""Run real planning through the worker seam and inject failures at its DB boundary."""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+
+import pytest
+from apps.scheduler import main as scheduler
+
+from stock_assistant.contracts import research_v3 as v
+from stock_assistant.platform.db import v3_worker as worker
+from stock_assistant.platform.llm.openai_responses import OpenAIResponsesAdapter
+
+CUTOFF = datetime(2026, 10, 29, 7, tzinfo=UTC)
+
+
+def _lease(live: bool = False) -> worker.Lease:
+    permissions = v.V3PermissionSet(
+        schema_version="3.0",
+        allow_external_model_export=True,
+        allow_governed_web=False,
+        allow_raw_disclosure_text=True,
+        enabled_plugin_ids=["filings-disclosures", "report-delivery", "calc-visualization"],
+    )
+    principal = v.V3PersonaSummary(
+        schema_version="3.0", actor_id="alpha", display_name="A", permissions=permissions
+    )
+    request = v.ResearchRequestCreateV3(
+        schema_version="3.0",
+        question="这份表的经营现金流是多少",
+        subjects=[
+            v.ResearchSubjectRefV3(
+                schema_version="3.0",
+                kind="instrument",
+                ref="demo-yuanchuan",
+                display_name="远川制造",
+            )
+        ],
+    )
+    session = MagicMock(
+        spec=v.ResearchSessionViewV3,
+        request=request,
+        session_id=uuid4(),
+        run_id=uuid4(),
+        as_of=CUTOFF,
+        latest_report_version=None,
+        model_mode="live_astra" if live else "offline_deterministic",
+    )
+    return worker.Lease(
+        session,
+        principal,
+        {"model_id": "gpt-6.3-astra", "effort": "high", "price_table_version": "test-v1"},
+        False,
+    )
+
+
+def _job() -> v.ResearchJobV3:
+    return v.ResearchJobV3(
+        schema_version="3.0",
+        job_id=uuid4(),
+        run_id=uuid4(),
+        correlation_id=uuid4(),
+        lease_epoch=0,
+        enqueued_at=CUTOFF,
+        as_of=CUTOFF,
+        idempotency_key="job",
+    )
+
+
+async def test_at07_worker_pins_as_of_and_fences_before_publication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lease = _lease()
+    repo = MagicMock(spec=worker.PostgresResearchV3)
+    cleanup = AsyncMock()
+    monkeypatch.setattr(worker, "reconcile_tombstones", cleanup)
+    repo.engine = MagicMock()
+    repo.claim.return_value = lease
+    monkeypatch.setattr(worker, "PostgresResearchV3", lambda engine: repo)
+    monkeypatch.setattr(worker, "current", AsyncMock(return_value=lease.principal))
+    monkeypatch.setattr(worker, "_unreconciled", AsyncMock(return_value=False))
+    assert await worker.execute_run(repo.engine, _job()) == 1
+    cleanup.assert_awaited_once_with(repo.engine)
+    _, report, evidence = repo.publish.await_args.args
+    assert report.as_of == CUTOFF and report.version == 1
+    assert "yc26r1:cash" in {e.evidence_id for e in evidence}
+    assert repo.validate.await_count >= 2
+    repo.publish.reset_mock()
+    repo.validate.side_effect = worker.StaleLease
+    assert await worker.execute_run(repo.engine, _job()) == 0
+    repo.publish.assert_not_awaited()
+    repo.fail.assert_not_awaited()
+
+
+async def test_at08_checkpoint_failure_does_not_publish(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker, "reconcile_tombstones", AsyncMock())
+    repo = MagicMock(spec=worker.PostgresResearchV3)
+    lease = _lease()
+    repo.claim.return_value = lease
+    repo.engine = MagicMock()
+    repo.checkpoint.side_effect = RuntimeError("interrupted")
+    monkeypatch.setattr(worker, "PostgresResearchV3", lambda engine: repo)
+    monkeypatch.setattr(worker, "current", AsyncMock(return_value=lease.principal))
+    monkeypatch.setattr(worker, "_unreconciled", AsyncMock(return_value=False))
+    with pytest.raises(RuntimeError, match="interrupted"):
+        await worker.execute_run(repo.engine, _job())
+    repo.publish.assert_not_awaited()
+    repo.fail.assert_awaited_once()
+
+
+async def test_at19_worker_budget_callbacks_and_external_opt_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = MagicMock(spec=worker.PostgresResearchV3)
+    lease = _lease(live=True)
+    permissions = lease.principal.permissions
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-test-value")
+    for name, value in (
+        ("PRICE_TABLE_VERSION", "test-v1"),
+        ("INPUT_PER_MILLION", "1.25"),
+        ("OUTPUT_PER_MILLION", "4.25"),
+        ("CACHED_PER_MILLION", "0"),
+    ):
+        monkeypatch.setenv("V3_OPENAI_" + name, value)
+    planner = await worker._planner(repo, lease, permissions)
+    assert isinstance(planner, OpenAIResponsesAdapter)
+    assert planner.prices and planner.prices.charge(100, 0, 100) == 0
+    repo.reserve_budget.return_value = True
+    repo.budget.return_value = MagicMock(warning_80pct=True)
+    call_id = await planner.reserve(Decimal("1.5"))
+    await planner.hold(call_id)
+    repo.hold_ambiguous_budget.assert_awaited_once_with(lease, call_id)
+    assert any(c.args[2] == "budget_warning" for c in repo.checkpoint.await_args_list)
+    repo.reserve_budget.return_value = False
+    assert not await planner.reserve(Decimal("1.5"))
+    permissions.allow_external_model_export = False
+    blocked = await worker._planner(repo, lease, permissions)
+    assert blocked.model_mode == "offline_deterministic"
+
+
+async def test_at19_unresolved_reservation_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = MagicMock(spec=worker.PostgresResearchV3)
+    repo.engine = MagicMock()
+    lease = _lease(live=True)
+    monkeypatch.setattr(
+        worker,
+        "rows",
+        AsyncMock(
+            return_value=[
+                {"call_id": "never-settled", "held": False},
+                {"call_id": "previous", "held": True},
+            ]
+        ),
+    )
+    assert await worker._unreconciled(repo, lease)
+    repo.hold_ambiguous_budget.assert_awaited_once_with(lease, "never-settled")
+
+
+async def test_at16_relay_and_maintenance_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = MagicMock(dispose=AsyncMock())
+
+    class Repository:
+        async def relay(self, send):
+            send(_job())
+            return 1
+
+    sent = []
+    reconciled = AsyncMock()
+    monkeypatch.setattr(scheduler, "reconcile_tombstones", reconciled)
+    monkeypatch.setattr(scheduler, "PostgresResearchV3", lambda engine: Repository())
+    monkeypatch.setattr(scheduler, "create_async_engine", lambda url: engine)
+    monkeypatch.setattr(scheduler, "_send_v3", lambda name, job: sent.append((name, job)))
+    assert await scheduler.dispatch_v3_outbox_once(CUTOFF, maintenance=True) == 1
+    reconciled.assert_awaited_once_with(engine)
+    assert [name for name, _ in sent] == [
+        "research_v3_execute_run",
+        "research_v3_verify_due_hypotheses",
+        "research_v3_purge_expired_assets",
+    ]
+    assert all(job.as_of == CUTOFF for _, job in sent)
+    engine.dispose.assert_awaited_once()
+
+
+@pytest.mark.parametrize("expired", [True, False])
+async def test_at19_recovery_never_reissues_expired_or_ambiguous_call(
+    monkeypatch: pytest.MonkeyPatch, expired: bool
+) -> None:
+    lease = _lease(live=True)
+    if expired:
+        lease.checkpoint["active_seconds"] = 240
+    repo = MagicMock(spec=worker.PostgresResearchV3)
+    repo.engine = MagicMock()
+    monkeypatch.setattr(worker, "current", AsyncMock(return_value=lease.principal))
+    monkeypatch.setattr(worker, "_unreconciled", AsyncMock(return_value=not expired))
+    planner = AsyncMock()
+    monkeypatch.setattr(worker, "_planner", planner)
+    await worker._investigate(repo, lease)
+    planner.assert_not_awaited()
+    repo.reserve_budget.assert_not_awaited()
+    _, report, evidence = repo.publish.await_args.args
+    assert not evidence and report.completeness_status == "insufficient_evidence"
+    reason = "调查时间" if expired else "未核对计费"
+    assert any(reason in gap for gap in report.gaps)
+
+
+async def test_at18_raw_text_revoked_at_final_checkpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    lease = _lease()
+    repo = MagicMock(spec=worker.PostgresResearchV3)
+    repo.engine = MagicMock()
+    monkeypatch.setattr(worker, "_unreconciled", AsyncMock(return_value=False))
+    revoked = lease.principal.model_copy(deep=True)
+    revoked.permissions.allow_raw_disclosure_text = False
+
+    async def current(engine, principal):
+        return revoked if repo.checkpoint.await_count >= 2 else principal
+
+    monkeypatch.setattr(worker, "current", current)
+    await worker._investigate(repo, lease)
+    _, _, evidence = repo.publish.await_args.args
+    assert evidence and all(e.redacted and not e.table_preview and not e.excerpt for e in evidence)
