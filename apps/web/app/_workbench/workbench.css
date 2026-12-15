@@ -394,6 +394,35 @@
     display: none;
   }
 }
+@media (max-width: 319px) {
+  /* Browser zoom can leave less space than the legacy instrument page minimum. */
+  body:has(.wb) {
+    min-width: 0;
+  }
+  .wb-header {
+    padding-inline: 8px;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .wb-header .wb-brand {
+    white-space: normal;
+    min-width: 0;
+  }
+  .wb-header nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-header nav a {
+    white-space: normal;
+  }
+  .wb-study {
+    height: auto;
+  }
+  .wb-study[data-results="true"] .wb-dialogue,
+  .wb-study[data-results="false"] .wb-results {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html:has(.wb) {
     scroll-behavior: auto;

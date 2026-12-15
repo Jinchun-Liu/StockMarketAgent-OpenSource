@@ -44,7 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.assert_safe_production()
     database_url = database_url_from_environment(settings.database_url.get_secret_value())
-    engine = create_async_engine(database_url)
+    engine = create_async_engine(database_url, pool_pre_ping=True)
     password = make_url(database_url).password
     if not password:
         raise RuntimeError("API_CURSOR_SIGNING_MATERIAL_UNAVAILABLE")

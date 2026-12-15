@@ -40,15 +40,22 @@ function evidence(report: Report, ref: Selection["ref"]) {
     metrics.find((x) => x.metric_id === ref?.metric_id) ??
     points.find((x) => x.chart_point_id === ref?.chart_point_id);
   const rows = selected ? [selected] : [...metrics, ...claims, ...points];
-  return [
-    ...new Set(
-      rows.flatMap((x) => [
-        ...(x.evidence_ids ?? []),
-        ...(report.calculations.find((c) => c.calculation_id === x.calculation_id)?.operand_evidence_ids ??
-          []),
-      ]),
-    ),
-  ];
+  // Hypotheses bind to source cells. A ratio change can reference two other calculations.
+  const operands = new Map(report.calculations.map((trace) => [trace.calculation_id, trace.operand_evidence_ids]));
+  const visited = new Set<string>();
+  const sources: string[] = [];
+  function visit(id: string) {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const inputs = operands.get(id);
+    if (inputs) inputs.forEach(visit);
+    else sources.push(id);
+  }
+  for (const row of rows) {
+    row.evidence_ids?.forEach(visit);
+    if (row.calculation_id) operands.get(row.calculation_id)?.forEach(visit);
+  }
+  return sources;
 }
 export function HypothesisForm({
   report,
@@ -233,12 +240,12 @@ function ReviewRecord({
   );
 }
 
-function hasFrozenDemoSource(card: Card) {
+function hasYuanchuanEvidence(card: Card) {
   // A saved card outlives the originating session. Never infer demo access
   // from a missing session alone, or from a mixture of real and demo evidence.
   if ((process.env.NEXT_PUBLIC_RUNTIME_MODE ?? "RUNTIME_API") !== "RUNTIME_API") return false;
   if (card.evidence_ids?.length)
-    return card.evidence_ids.every((id) => /^(?:(?:yc|hj|dh)\d{2}|synthetic|demo-)/i.test(id));
+    return card.evidence_ids.every((id) => /^(?:yc\d{2}|demo-yuanchuan(?::|$)|synthetic:.+)/i.test(id));
   return card.ruling_sources.some((source) => /^synthetic:.+/i.test(source));
 }
 
@@ -253,9 +260,10 @@ function Judgment({ card, onChange }: { card: Card; onChange: (status: Card["sta
   const source = useResource<Session>(
     !locked && card.source_session_id ? "/research-sessions/" + encodeURIComponent(card.source_session_id) : null,
   );
-  const synthetic = !replayDenied && (source.status === 404
-    ? hasFrozenDemoSource(card)
-    : source.data?.session_id === card.source_session_id && source.data?.data_authenticity === "synthetic_demo");
+  const synthetic = !replayDenied && hasYuanchuanEvidence(card) && (
+    source.status === 404 ||
+    (source.data?.session_id === card.source_session_id && source.data?.data_authenticity === "synthetic_demo")
+  );
   async function change(action: "reviews" | "stop" | "delete", body?: Trigger) {
     const replay = action === "reviews" && synthetic && !body?.review_id && scenario ? scenario : undefined;
     setBusy(true);

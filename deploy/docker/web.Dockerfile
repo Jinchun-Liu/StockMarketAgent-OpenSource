@@ -10,6 +10,8 @@ COPY apps/web ./
 # Build-time validators resolve repository contracts from this absolute path.
 COPY schemas /schemas
 COPY scripts/deny_node_network.cjs /scripts/deny_node_network.cjs
+# Next.js serializes rewrites into the standalone server at build time.
+ARG API_INTERNAL_URL=http://api:8000
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

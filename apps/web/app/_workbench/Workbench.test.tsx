@@ -109,7 +109,10 @@ const report = {
   sections_full: [],
   charts_3m: [],
   summary_30s: { metrics: [{ metric_id: "cash", calculation_id: "c" }] },
-  calculations: [{ calculation_id: "c", operand_evidence_ids: ["E1", "E2"] }],
+  calculations: [
+    { calculation_id: "c", operand_evidence_ids: ["ratio", "E2"] },
+    { calculation_id: "ratio", operand_evidence_ids: ["E1", "E2"] },
+  ],
 } as unknown as Schema["ReportVersionV3"];
 
 it("freezes the selected report evidence, Shanghai trigger time and optional prior only on confirmation", async () => {
@@ -261,6 +264,25 @@ it("replays the annual report after session-only deletion and stays verified on 
     expect(screen.getByText(/Brier 误差 0.1225/, { selector: ".wb-review span" })).toBeTruthy();
   }
   expect(refreshed.mock.calls).toEqual([["GET"], ["GET"]]);
+});
+
+it.each(["active", "expired"])("offers annual replay only for Yuanchuan evidence with an %s session", async status => {
+  const items = [
+    ["hj26r1:cash"],
+    ["dh26r1:cash"],
+    ["yc26r1:profit", "hj26r1:cash"],
+    ["demo-donghai:cash"],
+    ["synthetic-peer:cash"],
+    ["yc26r1:cash"],
+  ].map((evidence_ids, index) => ({ ...demoCard, hypothesis_id: String(index), proposition: evidence_ids.join(", "), evidence_ids }));
+  vi.stubGlobal("fetch", vi.fn(async (path: string) =>
+    !path.endsWith("/research-sessions/demo") ? reply({ items }) : status === "expired"
+      ? new Response("{}", { status: 404 }) : reply({ session_id: "demo", data_authenticity: "synthetic_demo" }),
+  ));
+  render(<Tracking />);
+  const replay = await screen.findByLabelText(/合成披露情形/);
+  expect(replay.closest("article")?.querySelector("h2")?.textContent).toBe("yc26r1:cash");
+  expect(screen.getAllByText("立即核验")).toHaveLength(items.length);
 });
 
 it("closes synthetic replay after a server denial and never automatically retries without the header", async () => {

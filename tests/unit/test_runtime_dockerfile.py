@@ -58,6 +58,7 @@ def test_web_builder_copies_contract_inputs_before_build_without_shipping_them()
     )
     build = builder.index("RUN npm run build")
 
+    assert builder.index("ARG API_INTERNAL_URL=http://api:8000") < build
     assert web_copy < schema_copy < network_guard_copy < build
     assert builder.count("COPY schemas /schemas") == 1
     assert builder.count("COPY scripts/deny_node_network.cjs /scripts/deny_node_network.cjs") == 1

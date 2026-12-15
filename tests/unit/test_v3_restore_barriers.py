@@ -23,7 +23,13 @@ def failed_restore(
 ) -> tuple[MagicMock, AsyncMock]:
     engine = MagicMock(dispose=AsyncMock())
     cleanup = AsyncMock(side_effect=RuntimeError("restore unavailable"))
-    monkeypatch.setattr(module, "create_async_engine", lambda url: engine)
+
+    def create_engine(url: str, *, pool_pre_ping: bool = False) -> MagicMock:
+        if module is api:
+            assert pool_pre_ping
+        return engine
+
+    monkeypatch.setattr(module, "create_async_engine", create_engine)
     monkeypatch.setattr(module, "reconcile_tombstones", cleanup)
     return engine, cleanup
 
