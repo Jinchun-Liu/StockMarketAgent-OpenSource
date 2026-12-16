@@ -172,17 +172,18 @@ async def prepare(
         overhead += sum(len(g.encode()) + 4 for g in gaps or []) + len(
             str(fields.get("formula", "")).encode()
         )
+        urls: dict[str, None] = {}
         if market:
-            # One event per filing on the bar, all of its facts in the source selector.
-            refs = list(
-                dict.fromkeys(
-                    ref
-                    for bar in market.bars
-                    for eid in bar.evidence_ids + bar.event_ids
-                    for ref in filing_refs.get(sources[eid].url or "", [eid])
-                )
-            )
-        packed = batches(series or [], sources, refs or [], overhead=overhead)
+            # Keep every bar and event citation ahead of other cells in the same filings.
+            refs = [eid for bar in market.bars for eid in bar.evidence_ids + bar.event_ids]
+            urls = dict.fromkeys(sources[eid].url or "" for eid in refs)
+        packed = batches(
+            series or [],
+            sources,
+            refs or [],
+            overhead=overhead,
+            optional_refs=(ref for url in urls for ref in filing_refs.get(url, ())),
+        )
         if market:
             # Bars and their indicators must stay together, including all event references.
             parts = list(packed)

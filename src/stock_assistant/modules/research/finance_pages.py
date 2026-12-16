@@ -1,7 +1,7 @@
 """Shared constructors for frozen pages and aggregate-only calibration."""
 
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import datetime
 from decimal import Decimal, localcontext
 from typing import Any
@@ -10,6 +10,8 @@ from uuid import UUID
 from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.finance_math import FINANCE_CONTEXT, key
+
+_MAX_SOURCES = 512
 
 
 def overview(metrics: list[f.MetricSeriesV3]) -> list[f.MetricSeriesV3]:
@@ -89,6 +91,7 @@ def batches(
     *,
     overhead: int = 0,
     stat_count: int = 0,
+    optional_refs: Iterable[str] = (),
 ) -> Iterator[tuple[list[f.MetricSeriesV3], list[f.AnalysisSourceV3]]]:
     """Pack whole series when possible, reserving space for metadata and a cursor."""
     pending = deque(series)
@@ -103,7 +106,7 @@ def batches(
         return len(sources[ref].model_dump_json().encode()) + 1
 
     for ref in dict.fromkeys(refs):
-        if len(ids) >= 512 or size + cost(ref) >= 1_000_000:
+        if len(ids) >= _MAX_SOURCES or size + cost(ref) >= 1_000_000:
             yield [], [sources[k] for k in ids]
             ids = {}
             size = overhead + 2048
@@ -120,7 +123,7 @@ def batches(
             and coord not in coords
             and len(periods | times) <= 256
             and count + len(s.points) <= 1024
-            and len(ids) + len(new) <= 512
+            and len(ids) + len(new) <= _MAX_SOURCES
             and size + extra < 1_000_000
         ):
             data.append(s)
@@ -140,6 +143,16 @@ def batches(
                 raise ValueError("single analysis point exceeds page budget")
             for part in (s.points[mid:], s.points[:mid]):
                 pending.appendleft(s.model_copy(update={"points": part}))
+    # Optional sources may fill remaining space, never force another page.
+    for ref in optional_refs:
+        if len(ids) >= _MAX_SOURCES:
+            break
+        if ref in ids:
+            continue
+        size += cost(ref)
+        if size >= 1_000_000:
+            break
+        ids[ref] = None
     yield data, [sources[k] for k in ids]
 
 

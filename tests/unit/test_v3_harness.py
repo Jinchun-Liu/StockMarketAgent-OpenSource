@@ -284,6 +284,22 @@ async def test_at18_at19_at20_responses_pairing_retry_and_export_gate(monkeypatc
     ]
 
 
+@pytest.mark.parametrize(("depth", "seconds"), [("quick", 90), ("standard", 300), ("deep", 480)])
+async def test_peer_report_deadline(monkeypatch, depth, seconds):
+    from unittest.mock import AsyncMock
+
+    req = question("比较三家公司", refs=("XNAS:NVDA", "XNAS:AMD", "XNAS:INTC"))
+    req.depth = depth
+    runtime = Runtime(req, PERMISSIONS, [], None, None, None, ())
+    adapter = make_adapter(None, [])
+    send = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(adapter, "_send", send)
+    monkeypatch.setattr("stock_assistant.platform.llm.openai_responses.monotonic", lambda: 10)
+    with pytest.raises(TimeoutError):
+        await adapter.run(runtime)
+    assert send.await_args.args[-1] == 10 + seconds
+
+
 async def test_live_finance_binds_both_views_and_rejects_unsupported_free_text():
     from stock_assistant.modules.research.finance_math import Fact
     from stock_assistant.modules.research.v3_harness_finance import finance_evidence
@@ -313,7 +329,7 @@ async def test_live_finance_binds_both_views_and_rejects_unsupported_free_text()
     def handler(request):
         data = json.loads(request.content)
         assert request.extensions["timeout"]["connect"] == 10
-        assert request.extensions["timeout"]["read"] == 165
+        assert request.extensions["timeout"]["read"] == 220
         assert data["max_output_tokens"] == 12288
         assert [tool["name"] for tool in data["tools"]] == ["load_method"]
         assert "verified numbers" in data["instructions"]

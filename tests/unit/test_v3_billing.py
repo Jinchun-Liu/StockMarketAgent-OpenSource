@@ -102,7 +102,7 @@ async def test_n04a01_uncertain_delivery_holds_without_reissue(error, monkeypatc
 @pytest.mark.parametrize("cached", [None, False, "1", 1.5])
 async def test_nullable_cache_only_accepts_null_as_zero(cached):
     model = adapter()
-    assert (model.timeout, model.max_output_tokens) == (165.0, 12288)
+    assert (model.timeout, model.max_output_tokens) == (220.0, 12288)
     usage = {
         "input_tokens": 100,
         "output_tokens": 2,

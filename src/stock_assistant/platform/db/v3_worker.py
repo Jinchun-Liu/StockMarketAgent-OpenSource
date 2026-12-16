@@ -44,7 +44,7 @@ class ResponsesSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="V3_OPENAI_", allow_inf_nan=False)
     model: str = Field(default="gpt-6.3-astra", min_length=1, max_length=256)
     effort: str = Field(default="high", min_length=1, max_length=32)
-    timeout: float = Field(default=165.0, gt=0, le=300)
+    timeout: float = Field(default=220.0, gt=0, le=300)
     price_table_version: str = Field(default="astra-6.3-units-v1", min_length=1, max_length=128)
     input_per_million: Decimal = Field(default=Decimal("2.50"), gt=0)
     output_per_million: Decimal = Field(default=Decimal("10.00"), gt=0)
@@ -183,7 +183,7 @@ async def _research(repo: PostgresResearchV3, lease: Lease) -> None:
 
     started = monotonic()
     consumed = float(lease.checkpoint.get("active_seconds", 0))
-    limit = {"quick": 90, "standard": 240, "deep": 480}[request.depth]
+    limit = {"quick": 90, "standard": 300, "deep": 480}[request.depth]
     snapshot = dict(lease.checkpoint)
 
     def elapsed() -> float:

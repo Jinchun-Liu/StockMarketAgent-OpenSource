@@ -250,7 +250,7 @@ class OpenAIResponsesAdapter:
         hold: Callable[[str], Awaitable[None]],
         model_id: str = "gpt-6.3-astra",
         effort: str = "high",
-        timeout: float = 165.0,
+        timeout: float = 220.0,
         prices: PriceTable | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         max_output_tokens: int = 12288,
@@ -423,7 +423,7 @@ class OpenAIResponsesAdapter:
                 ),
             }
         ]
-        rounds, seconds = {"quick": (5, 90), "standard": (12, 240), "deep": (24, 480)}[
+        rounds, seconds = {"quick": (5, 90), "standard": (12, 300), "deep": (24, 480)}[
             runtime.request.depth
         ]
         deadline = monotonic() + seconds

@@ -142,9 +142,14 @@ def _timeline(
     )
     if len({b.day for b in daily}) != len(daily):
         raise ValueError("duplicate trading day")
+    if not daily:
+        return []
+    earliest = daily[0].day - timedelta(days=7)
     closes = [_close(d.day, zone) for d in daily]
     event_map: dict[date, list[str]] = defaultdict(list)
     for evidence_id, known in sorted(events.items()):
+        if known.astimezone(zone).date() < earliest:
+            continue
         i = bisect_left(closes, known)
         if i < len(daily) and known <= as_of:
             event_map[daily[i].day].append(evidence_id)

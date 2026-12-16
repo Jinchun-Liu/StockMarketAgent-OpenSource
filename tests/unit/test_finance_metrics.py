@@ -3,6 +3,8 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+import pytest
+
 from stock_assistant.contracts.finance_v3 import MetricSeriesV3, WindowV3
 from stock_assistant.contracts.research_v3 import ChartDataPointV3
 from stock_assistant.modules.research.finance_market import market, synthetic_bars
@@ -133,6 +135,16 @@ def test_synthetic_bars_roll_across_page_and_align_after_close() -> None:
     assert weekly[-1].close == daily[-1].close
 
 
+def test_first_bar_includes_seven_prior_exchange_calendar_days() -> None:
+    bar = synthetic_bars("demo", _NOW)[-1]
+    # Midnight in Shanghai falls on the preceding UTC date.
+    start = datetime.combine(bar.day, datetime.min.time(), UTC) - timedelta(days=7, hours=8)
+    events = {"old": start - timedelta(microseconds=1), "recent": start}
+    for window in (WindowV3.DAY, WindowV3.WEEK):
+        candles, _, _ = market("demo", [bar], window, {}, as_of=_NOW, events=events)
+        assert candles[0].event_ids == ["recent"]
+
+
 def test_sec_companyfacts_actual_fiscal_spans_and_issuer_aliases():
     from stock_assistant.platform.sources.sec_edgar import parse_companyfacts, resolve_issuer
 
@@ -157,14 +169,11 @@ def test_sec_companyfacts_actual_fiscal_spans_and_issuer_aliases():
     assert [p.value for p in _series(quarters, "revenue")] == [10, 15, 25, 30]
 
 
-def test_lab_statistics_and_ohlcv_validate_rows():
+def _daily_csv(first: str, second: str):
     from uuid import uuid4
-
-    import pytest
 
     from stock_assistant.contracts import finance_v3 as f
     from stock_assistant.contracts import research_v3 as v
-    from stock_assistant.modules.research.finance_lab import analyze, invalid
 
     material = v.UserMaterialV3(
         schema_version="3.0",
@@ -204,8 +213,18 @@ def test_lab_statistics_and_ohlcv_validate_rows():
     text = (
         "daily!A1\t"
         + "\t".join(roles)
-        + "\ndaily!A2\t2024-01-02\t10\t12\t8\t10\t100\ndaily!A3\t2025-01-02\t12\t15\t10\t14\t120"
+        + f"\ndaily!A2\t{first}\t10\t12\t8\t10\t100\ndaily!A3\t{second}\t12\t15\t10\t14\t120"
     )
+    return material, body, text
+
+
+def test_lab_statistics_and_ohlcv_validate_rows():
+    from uuid import uuid4
+
+    from stock_assistant.contracts import finance_v3 as f
+    from stock_assistant.modules.research.finance_lab import analyze, invalid
+
+    material, body, text = _daily_csv("2024-01-02", "2025-01-02")
     result = analyze(material, text, body, _NOW, uuid4(), {})[0]
     assert result.market and [x.close for x in result.market.bars] == [10, 14]
     stats = next(s for s in result.stats if s.column_id == "E")
@@ -215,6 +234,65 @@ def test_lab_statistics_and_ohlcv_validate_rows():
     assert all(s.evidence_id.startswith("mat:") for s in result.sources)
     with pytest.raises(type(invalid("test"))):
         analyze(material, text.replace("2025-01-02", "2024-01-02"), body, _NOW, uuid4(), {})
+
+
+@pytest.mark.parametrize("large_cells", [False, True])
+async def test_publish_first_csv_bar_with_700_facts_from_16_filings(monkeypatch, large_cells):
+    from dataclasses import replace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from stock_assistant.platform.db import v3_snapshots as snapshots
+
+    material, body, text = _daily_csv("2026-06-01", "2026-06-02")
+    row = dict(
+        binding_id=uuid4(),
+        created_at=_NOW,
+        mapping_json=body,
+        parse_result_json={"material": material, "text": text},
+    )
+    facts = [
+        replace(
+            _fact("revenue", "2026-01-01", "2026-03-31", i),
+            known_at=datetime(2026, 5, 31, tzinfo=UTC),
+            evidence_id=f"sec:{i:03}",
+            document_key=f"filing-{i % 16}",
+            url=f"https://www.sec.gov/Archives/{i % 16}",
+            title="模拟" * 250 if large_cells else "Synthetic filing",
+            locator=("表" * 250 if large_cells else "") + f"cell-{i}",
+            chunk_id=uuid4(),
+        )
+        for i in range(700)
+    ]
+    monkeypatch.setattr(snapshots, "sealed", AsyncMock(return_value=facts))
+    monkeypatch.setattr(snapshots, "rows", AsyncMock(return_value=[row]))
+    write = AsyncMock()
+    monkeypatch.setattr(snapshots, "write", write)
+    db, lease = MagicMock(), MagicMock()
+    lease.session.request.question = "分析日线"
+    report = MagicMock(
+        session_id=uuid4(),
+        as_of=_NOW,
+        version=1,
+        data_authenticity="synthetic_demo",
+        subjects=[MagicMock(ref=_SUBJECT)],
+        calculations=[],
+    )
+    evidence = []
+    pages = await snapshots.prepare(db, lease, report, evidence)
+    await snapshots.save(db, lease, report, pages)
+    assert {fact.evidence_id for fact in facts[:16]} <= set(write.await_args_list[0].kwargs["refs"])
+    assert {fact.evidence_id for fact in facts} <= {item.evidence_id for item in evidence}
+    for window in (WindowV3.DAY, WindowV3.WEEK):
+        first = next(p for w, p in pages if w == window and p.view == "market")
+        bar = first.market.bars[0]
+        assert bar.event_ids == [fact.evidence_id for fact in facts[:16]]
+        ids = {s.evidence_id for s in first.sources}
+        if large_cells:
+            assert 16 < len(ids) < 512
+        else:
+            assert len(ids) == 512
+        assert ids.issuperset(bar.evidence_ids + bar.event_ids)
 
 
 def test_sec_capex_priority_and_overview_axes():

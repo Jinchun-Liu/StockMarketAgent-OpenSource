@@ -80,6 +80,7 @@ async def test_at07_worker_pins_as_of_and_fences_before_publication(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     lease = _lease()
+    lease.checkpoint["active_seconds"] = 240
     repo = MagicMock(spec=worker.PostgresResearchV3)
     cleanup = AsyncMock()
     monkeypatch.setattr(worker, "reconcile_tombstones", cleanup)
@@ -260,7 +261,7 @@ async def test_at19_recovery_never_reissues_expired_or_ambiguous_call(
 ) -> None:
     lease = _lease(live=True)
     if expired:
-        lease.checkpoint["active_seconds"] = 240
+        lease.checkpoint["active_seconds"] = 300
     repo = MagicMock(spec=worker.PostgresResearchV3)
     repo.engine = MagicMock()
     monkeypatch.setattr(worker, "current", AsyncMock(return_value=lease.principal))
@@ -320,7 +321,7 @@ async def test_heartbeat_stops_research_on_lost_lease(monkeypatch):
 def test_external_runtime_omits_empty_tools():
     from stock_assistant.modules.research.v3_harness_runtime import Runtime
 
-    assert worker.ResponsesSettings.model_fields["timeout"].default == 165
+    assert worker.ResponsesSettings.model_fields["timeout"].default == 220
     for symbol in ("XNAS:NVDA", "XNYS:IBM", "XSHE:999999"):
         lease = _lease()
         request = lease.session.request
