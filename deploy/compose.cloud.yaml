@@ -19,7 +19,7 @@ x-runtime: &runtime
   V3_ADMIN_MASTER_KEY: ${V3_ADMIN_MASTER_KEY:?required}
   V3_AUTH_SIGNING_SECRET: ${V3_AUTH_SIGNING_SECRET:?required}
   OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
-  SEC_EDGAR_USER_AGENT: ${SEC_EDGAR_USER_AGENT:-FinanceAgent/3.1 jinchun-liu@users.noreply.github.com}
+  SEC_EDGAR_USER_AGENT: ${SEC_EDGAR_USER_AGENT:-}
 
 services:
   postgres:

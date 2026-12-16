@@ -478,6 +478,12 @@ def test_compose_targets_are_pinned_isolated_and_loopback_only() -> None:
     assert "env_file" not in compose["x-python-service"]
     services = compose["services"]
     agent = "${SEC_EDGAR_USER_AGENT:-}"
+    cloud = (compose_path.parent / "compose.cloud.yaml").read_text(encoding="utf-8")
+    # The service overrides use Compose-specific YAML tags (!reset, !override).
+    defaults, separator, overrides = cloud.partition("\nservices:")
+    assert separator
+    assert yaml.safe_load(defaults)["x-runtime"]["SEC_EDGAR_USER_AGENT"] == agent
+    assert "SEC_EDGAR_USER_AGENT" not in overrides
     assert compose_text.count(agent) == 2
     assert not re.search(r"(?<!\$)\$\{", compose_text.replace(agent, ""))
     base = compose["x-python-service"]["environment"]
@@ -539,9 +545,28 @@ def test_compose_targets_are_pinned_isolated_and_loopback_only() -> None:
 
 def test_ci_has_split_unskippable_jobs_and_success_aggregator() -> None:
     repository_root = Path(__file__).resolve().parents[2]
-    workflow_text = (repository_root / ".github" / "workflows" / "ci.yml").read_text(
-        encoding="utf-8"
-    )
+    workflows = repository_root / ".github" / "workflows"
+    private_ci = workflows / "ci.yml"
+    if not private_ci.exists():
+        # The public distribution ships an offline source gate instead of the private CI.
+        assert (repository_root / "docs/public-source-distribution.md").is_file()
+        assert not (repository_root / "governance/delivery.json").exists()
+        public = yaml.safe_load((workflows / "public-source.yml").read_text(encoding="utf-8"))
+        triggers = public[True]  # PyYAML parses the unquoted "on" key as True.
+        assert triggers == {"push": {"branches": ["main"]}, "pull_request": None}
+        assert public["permissions"] == {"contents": "read"}
+        job = public["jobs"]["public-source"]
+        steps = job["steps"]
+        assert all("if" not in item and not item.get("continue-on-error") for item in [job, *steps])
+        checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+        assert checkout["with"]["persist-credentials"] is False
+        assert [s["run"] for s in steps if "run" in s] == [
+            "uv sync --frozen --extra dev",
+            "uv run make public-check",
+        ]
+        return
+
+    workflow_text = private_ci.read_text(encoding="utf-8")
     workflow = yaml.safe_load(workflow_text)
     jobs = workflow["jobs"]
     required_jobs = {

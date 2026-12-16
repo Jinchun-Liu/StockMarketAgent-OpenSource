@@ -68,7 +68,7 @@ docker compose --env-file /run/stockmarketagent/runtime.env -p sma_cloud -f depl
 docker compose --env-file /run/stockmarketagent/runtime.env -p sma_cloud -f deploy/compose.yaml -f deploy/compose.cloud.yaml up -d --build --wait
 ```
 
-云端 `x-runtime` 为 SEC 请求提供默认标识。部署方应在 `runtime.env` 中以自己的有效联系方式覆盖 `SEC_EDGAR_USER_AGENT`。使用自动刷新配置的主机时，在生成该文件的配置源中维护此值。该标识只用于请求身份识别，采集仍受来源授权、任务范围和截点限制。
+云端同样默认留空，关闭 SEC 外采。部署方需在 `runtime.env` 中显式设置 `SEC_EDGAR_USER_AGENT`，填写组织或应用名和有效联系邮箱。使用 `deploy/aws/ec2-bootstrap.sh` 时，请在 SSM 中设置可选参数 `/stockmarketagent/v3/sec-edgar-user-agent` 并授予实例角色读取权限。脚本在启动时将其写入 `runtime.env`，参数缺失或读取失败时留空。采集仍受来源授权、任务范围和信息截点限制。
 
 ## 从问题到复盘
 

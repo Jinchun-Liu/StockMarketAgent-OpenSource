@@ -125,6 +125,21 @@ if set(values) != set(names.values()) or any(not v.strip() for v in values.value
 if len(values["V3_ADMIN_MASTER_KEY"].strip()) < 16 or len(values["V3_AUTH_SIGNING_SECRET"].strip()) < 32:
     raise SystemExit("Invalid access-key settings")
 
+# Keep optional SEC access independent of the required parameters and their IAM grants.
+values["SEC_EDGAR_USER_AGENT"] = ""
+try:
+    agent = subprocess.run(
+        ["aws", "ssm", "get-parameters", "--region", "ap-northeast-1", "--with-decryption",
+         "--names", "/stockmarketagent/v3/sec-edgar-user-agent", "--output", "json"],
+        check=True, capture_output=True, timeout=15,
+    )
+except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+    print("Optional SEC configuration unavailable. SEC collection disabled.")
+else:
+    parameters = json.loads(agent.stdout)["Parameters"]
+    if parameters:
+        values["SEC_EDGAR_USER_AGENT"] = parameters[0]["Value"].strip()
+
 domain = os.environ.get("PUBLIC_DOMAIN") or public_ipv4().replace(".", "-") + ".sslip.io"
 values["PUBLIC_DOMAIN"] = domain
 values["WEB_ORIGIN"] = "https://" + domain
