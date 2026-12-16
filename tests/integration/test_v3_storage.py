@@ -927,3 +927,129 @@ async def test_worker_freezes_sec_and_web_before_live_synthesis(repo, monkeypatc
     memo = await service.analyses(query)
     assert {s.kind for s in memo.sources} == {"official_filing", "governed_web"}
     assert all(s.retrieved_at <= report.as_of for s in memo.sources)
+
+
+async def test_historical_backfill_and_fork_replay(repo, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from stock_assistant.platform.db.v3_acquisition import freeze
+    from stock_assistant.platform.db.v3_service import subjects
+    from stock_assistant.platform.sources.sec_edgar import (
+        SecEdgar,
+        parse_companyfacts,
+        resolve_issuer,
+    )
+
+    issuer = resolve_issuer("NVDA", CUTOFF)
+    docs = {}
+    entries = []
+    for i, day in enumerate(("2025-02-20", "2026-11-10")):
+        acc = f"0001045810-25-00000{i}"
+        docs[acc] = dict(
+            form="10-K",
+            filingDate=day,
+            acceptanceDateTime=day + "T16:30:00",
+            primaryDocument="a.htm",
+        )
+        entries.append(
+            dict(form="10-K", start="2024-01-01", end="2024-12-31", val=100 + i, accn=acc)
+        )
+    payload = {"cik": issuer.cik, "facts": {"us-gaap": {"Revenues": {"units": {"USD": entries}}}}}
+    facts = parse_companyfacts(issuer, docs, payload, datetime(2026, 12, 1, tzinfo=UTC))
+    monkeypatch.setenv("SEC_EDGAR_USER_AGENT", "fixture")
+    collect = AsyncMock(return_value=facts)
+    monkeypatch.setattr(SecEdgar, "collect", collect)
+    request = question()
+    request.subjects = subjects("英伟达", request)
+    request.question = "英伟达季度表现"
+    request.source_policy = "authorized_all"
+    assert subjects("也看看 AMD", request)[0].ref == "XNAS:AMD"
+    sid = (await repo.enqueue(call(request))).session_id
+    search = AsyncMock()
+    lease, data, gaps, web = await freeze(repo.engine, await claim(repo), search)
+    assert lease.session.as_of == CUTOFF and data == facts[:1] and not gaps and not web
+    assert (await freeze(repo.engine, lease, search))[1] == data
+    await repo.operate_session(operation(sid, 1, "fork_scope"))
+    fork, replayed, _, _ = await freeze(repo.engine, await claim(repo), search)
+    assert fork.session.as_of == datetime(2026, 11, 3, tzinfo=UTC) and replayed == data
+    collect.assert_awaited_once()
+    search.assert_not_awaited()
+
+
+async def test_warehouse_daily_pit_display_and_calendar(repo):
+    import json
+    from datetime import timedelta
+
+    from stock_assistant.contracts.finance_v3 import AnalysisQueryV3, AnalysisViewV3
+    from stock_assistant.platform.db.v3_market_bars import daily
+    from stock_assistant.platform.sources.r1_free_live import FREE_SOURCE_RIGHTS_HASH
+
+    body = question()
+    body.source_policy = "authorized_all"
+    body.subjects[0].ref = "XSHG:603986"
+    body.subjects[0].display_name = "兆易创新"
+    body.question = "查看日线行情"
+    req = call(body)
+    sid = (await repo.enqueue(req)).session_id
+    lease = await claim(repo)
+    closed = datetime(2025, 2, 21, 7, tzinfo=UTC)
+    instrument = dict(instrument_id="XSHG:603986", exchange="XSHG", market="CN", symbol="603986")
+    source = "research_preview_market"
+    async with repo.engine.begin() as db:
+        await db.exec_driver_sql("""CREATE TABLE market_data_revisions(instrument_id text,kind text,
+            effective_at timestamptz,available_at timestamptz,revision_known_at timestamptz,
+            revision_id uuid,payload jsonb)""")
+        assert (await daily(db, lease, CUTOFF))[2] == "source_unavailable"
+        for i, rights in enumerate(("0" * 64, FREE_SOURCE_RIGHTS_HASH, FREE_SOURCE_RIGHTS_HASH)):
+            known = closed + timedelta(minutes=i + 1) if i < 2 else CUTOFF + timedelta(days=1)
+            revision = uuid4()
+            payload = dict(
+                kind="bar",
+                instrument=instrument,
+                effective_at=closed,
+                available_at=closed,
+                first_seen_at=closed,
+                revision_known_at=known,
+                revision_id=revision,
+                source_id=source,
+                rights_snapshot_hash=rights,
+                content_hash="a" * 64,
+                bar=dict(
+                    instrument=instrument,
+                    interval="1d",
+                    opened_at=closed - timedelta(hours=5),
+                    closed_at=closed,
+                    received_at=closed,
+                    open_price="11",
+                    high_price="15",
+                    low_price="8",
+                    close_price=str(10 + i),
+                    volume="150",
+                    adjusted=False,
+                    source_id=source,
+                    data_version="fixture",
+                    adjustment_version="raw.v1",
+                    rights_snapshot_hash=rights,
+                ),
+            )
+            await write(
+                db,
+                """INSERT INTO market_data_revisions VALUES('XSHG:603986','bar',:at,
+                :at,:known,:id,CAST(:j AS jsonb))""",
+                at=closed,
+                known=known,
+                id=revision,
+                j=json.dumps(payload, default=str),
+            )
+            if not i:
+                assert (await daily(db, lease, CUTOFF))[2] == "market_display_not_granted"
+        template, calendar, _ = await daily(db, lease, CUTOFF)
+        assert template and closed.date() in calendar and template.bars[0].close == 11
+    result = await run_research(body, req.principal.permissions, session_id=sid)
+    await repo.publish(lease, result.report, list(result.evidence.values()))
+    query = AnalysisQueryV3(
+        schema_version="3.1", session_id=sid, version=1, view=AnalysisViewV3.MARKET
+    )
+    market = await Workbench(repo.engine).analyses(call(query))
+    assert market.market.source_id == source and market.market.bars[0].close == 11
+    assert market.sources[0].kind == "market_data"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
@@ -76,7 +77,7 @@ type _Row = dict[str, _Value]
 type _Periods = dict[tuple[date, date], _Row]
 
 
-def _span(start: date, end: date) -> int:
+def fiscal_span(start: date, end: date) -> int:
     days = (end - start).days + 1
     return next((n for n in range(1, 5) if abs(days - 91 * n) <= 15), 0)
 
@@ -100,7 +101,7 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
     balances: dict[date, _Row] = defaultdict(dict)
     conflicts: set[tuple[date | None, date, str]] = set()
     for fact in sorted(items, key=lambda f: (f.known_at, f.evidence_id)):
-        if fact.start is not None and not _span(fact.start, fact.end):
+        if fact.start is not None and not fiscal_span(fact.start, fact.end):
             continue
         row = balances[fact.end] if fact.start is None else raw[fact.start, fact.end]
         coord = (fact.start, fact.end, fact.metric_id)
@@ -115,12 +116,12 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
         gaps.add("revision_conflict")
     by_start: dict[date, dict[int, date]] = defaultdict(dict)
     for start, end in sorted(raw):
-        by_start[start][_span(start, end)] = end
-    quarters: _Periods = {k: v.copy() for k, v in raw.items() if _span(*k) == 1}
+        by_start[start][fiscal_span(start, end)] = end
+    quarters: _Periods = {k: v.copy() for k, v in raw.items() if fiscal_span(*k) == 1}
     for (start, end), row in raw.items():
-        length = _span(start, end)
+        length = fiscal_span(start, end)
         prev = by_start[start].get(length - 1)
-        if not prev or _span(prev + _DAY, end) != 1:
+        if not prev or fiscal_span(prev + _DAY, end) != 1:
             continue
         prior = raw[start, prev]
         quarter = quarters.setdefault((prev + _DAY, end), {})
@@ -139,7 +140,7 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
                 previous = first - _DAY
                 first = ending[previous]
                 chain.insert(0, quarters[first, previous])
-            if len(chain) != 4 or _span(first, end) != 4:
+            if len(chain) != 4 or fiscal_span(first, end) != 4:
                 gaps.add("insufficient_quarters")
                 continue
             values: _Row = {}
@@ -155,10 +156,10 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
         result = quarters
     elif window == WindowV3.YTD:
         starts = {s for s, ends in by_start.items() if len(ends) > 1 or max(ends) > 1}
-        starts.update(e + _DAY for s, e in raw if _span(s, e) == 4)
-        result = {k: v for k, v in raw.items() if k[0] in starts and _span(*k) < 4}
+        starts.update(e + _DAY for s, e in raw if fiscal_span(s, e) == 4)
+        result = {k: v for k, v in raw.items() if k[0] in starts and fiscal_span(*k) < 4}
     else:
-        result = {k: v for k, v in raw.items() if _span(*k) == 4}
+        result = {k: v for k, v in raw.items() if fiscal_span(*k) == 4}
     for (start, end), row in result.items():
         row.update(balances.get(end, {}))
         if "gross_profit" not in row and "revenue" in row and "cost_of_revenue" in row:
@@ -394,17 +395,25 @@ class _Builder:
             )
 
 
-def _prior(periods: _Periods, begin: date, end: date) -> _Row:
+def prior_period(
+    periods: Iterable[tuple[date, date]], begin: date, end: date
+) -> tuple[date, date] | None:
     return next(
         (
-            values
-            for (s, e), values in periods.items()
-            if 350 <= (begin - s).days <= 378
+            (s, e)
+            for s, e in periods
+            if fiscal_span(s, e) == fiscal_span(begin, end)
+            and 350 <= (begin - s).days <= 378
             and 350 <= (end - e).days <= 378
             and abs(((end - begin) - (e - s)).days) <= 8
         ),
-        {},
+        None,
     )
+
+
+def _prior(periods: _Periods, begin: date, end: date) -> _Row:
+    previous = prior_period(periods, begin, end)
+    return periods[previous] if previous else {}
 
 
 def _comparable(periods: _Periods, start: date, end: date) -> bool:

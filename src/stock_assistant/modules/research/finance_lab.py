@@ -2,8 +2,10 @@
 
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from decimal import Decimal, localcontext
+from math import ceil, sqrt
 from statistics import median, stdev
 from typing import Any
 from uuid import UUID
@@ -11,8 +13,16 @@ from uuid import UUID
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
-from stock_assistant.modules.research.finance_math import FINANCE_CONTEXT, Fact, Traces, key, point
-from stock_assistant.modules.research.finance_pages import page
+from stock_assistant.modules.research.finance_math import (
+    FINANCE_CONTEXT,
+    Fact,
+    Trace,
+    Traces,
+    key,
+    leaf,
+    point,
+)
+from stock_assistant.modules.research.finance_pages import batches, page
 
 
 def get_column_letter(index: int) -> str:
@@ -43,6 +53,114 @@ def _number(raw: str, col: f.LabColumnV3) -> Decimal:
     if len(value.as_tuple().digits) > 34 or abs(value.adjusted()) > 34:
         raise ValueError
     return value * col.multiplier
+
+
+def _profiles(
+    numeric: list[f.LabColumnV3],
+    values: dict[str, dict[str, Decimal]],
+    at: datetime,
+    subject: str,
+    source: Callable[[str], str],
+    traces: Traces,
+) -> list[f.MetricSeriesV3]:
+    columns = [c for c in numeric if values[c.column_id]]
+    result = []
+    for col in columns:
+        cid = col.column_id
+        data = values[cid]
+        low, high = min(data.values()), max(data.values())
+        bins = 1 if low == high else min(40, ceil(sqrt(len(data))))
+        counts = [0] * bins
+        for x in data.values():
+            i = 0 if low == high else min(bins - 1, int((x - low) * bins / (high - low)))
+            counts[i] += 1
+        points = []
+        for i, count in enumerate(counts):
+            left = low + (high - low) * i / bins
+            right = low + (high - low) * (i + 1) / bins
+            interval = f"[{left},{right}" + ("]" if i == bins - 1 else ")")
+            ref = source(f"{cid} n={len(data)} {interval}")
+            points.append(
+                point(
+                    traces,
+                    subject=subject,
+                    window="sample",
+                    panel="lab_distribution",
+                    metric=cid,
+                    label=interval,
+                    period=interval,
+                    unit="count",
+                    value=Decimal(count),
+                    facts=[Fact(subject, cid, Decimal(count), "count", None, at.date(), at, ref)],
+                    formula=f"histogram@1 count({cid} in {interval})",
+                    group=str(i),
+                )
+            )
+        result.append(
+            f.MetricSeriesV3(
+                schema_version="3.1",
+                panel_id="lab_distribution",
+                subject_ref=subject,
+                metric_id=cid,
+                label=col.label,
+                unit="count",
+                window=f.WindowV3.SAMPLE,
+                plot="histogram",
+                role="value",
+                points=points,
+            )
+        )
+        if len(columns) < 2:
+            continue
+        pairs = []
+        for other in columns:
+            second = values[other.column_id]
+            rows = [row for row in data if row in second]
+            n = len(rows)
+            correlation = None
+            if n >= 2:
+                mx = sum((data[row] for row in rows), Decimal(0)) / n
+                my = sum((second[row] for row in rows), Decimal(0)) / n
+                xy = xx = yy = Decimal(0)
+                for row in rows:
+                    x, y = data[row] - mx, second[row] - my
+                    xx += x * x
+                    yy += y * y
+                    xy += x * y
+                if xx and yy:
+                    correlation = max(Decimal(-1), min(Decimal(1), xy / (xx * yy).sqrt()))
+            ref = source(f"{cid},{other.column_id} paired n={n}")
+            pairs.append(
+                point(
+                    traces,
+                    subject=subject,
+                    window="sample",
+                    panel="lab_correlation",
+                    metric=cid,
+                    label=other.label,
+                    period=other.column_id,
+                    unit="r",
+                    value=correlation,
+                    facts=[Fact(subject, cid, Decimal(n), "count", None, at.date(), at, ref)],
+                    formula=f"pearson@1 {cid},{other.column_id} paired n={n}",
+                    reason="insufficient_samples",
+                )
+            )
+        result.append(
+            f.MetricSeriesV3(
+                schema_version="3.1",
+                panel_id="lab_correlation",
+                subject_ref=subject,
+                metric_id=cid,
+                label=col.label,
+                unit="r",
+                window=f.WindowV3.SAMPLE,
+                plot="heatmap",
+                role="value",
+                points=pairs,
+            )
+        )
+    return result
 
 
 def analyze(
@@ -177,6 +295,26 @@ def analyze(
                             **{k: v for k, v in candle.items() if k != "value"},
                         )
                     )
+                    bar = bars[number]
+                    traces[bar.calculation_id] = Trace(
+                        "OHLCV@1 open,high,low,close,volume",
+                        [
+                            leaf(
+                                Fact(
+                                    subject,
+                                    name,
+                                    candle[name],
+                                    "股" if name == "volume" else body.currency or "value",
+                                    None,
+                                    bar.day,
+                                    at,
+                                    bar.evidence_ids[0],
+                                ),
+                                i,
+                            )
+                            for i, name in enumerate(("open", "high", "low", "close", "volume"))
+                        ],
+                    )
                 except ValueError as exc:
                     raise invalid(f"{table}!{number} OHLCV") from exc
         order = sorted((n for n, _ in rows), key=lambda n: (dates.get(n, date.min), int(n)))
@@ -247,7 +385,11 @@ def analyze(
                 )
             stats.append(f.StatSummaryV3(schema_version="3.1", column_id=cid, items=items))
         pages = []
-        limit = 20 if preview else min(128, 360 // (len(numeric) + int(prices)))
+        profiles = _profiles(numeric, values, at, subject, source, traces)
+        duplicate_days = dated and len(seen) != len(rows)
+        limit = min(20 if preview else 128, 360 // (len(numeric) + int(prices)))
+        if duplicate_days:
+            limit = min(limit, 48 // len(numeric))
         for start in range(0, 1 if preview else max(1, len(order)), limit):
             keys = order[start : start + limit]
             series = []
@@ -287,20 +429,23 @@ def analyze(
                         )
                     )
                 if points:
-                    series.append(
-                        f.MetricSeriesV3(
-                            schema_version="3.1",
-                            panel_id="lab_trend" if dated else "lab_category",
-                            subject_ref=subject,
-                            metric_id=cid,
-                            label=col.label,
-                            unit=col.unit or "value",
-                            window=f.WindowV3.SAMPLE,
-                            plot="line" if dated else "bar",
-                            role="value",
-                            points=points,
+                    for part in [[p] for p in points] if duplicate_days else [points]:
+                        series.append(
+                            f.MetricSeriesV3(
+                                schema_version="3.1",
+                                panel_id="lab_trend" if dated else "lab_category",
+                                subject_ref=subject,
+                                metric_id=cid + ":" + str(part[0].series)
+                                if duplicate_days
+                                else cid,
+                                label=col.label,
+                                unit=col.unit or "value",
+                                window=f.WindowV3.SAMPLE,
+                                plot="line" if dated else "bar",
+                                role="value",
+                                points=part,
+                            )
                         )
-                    )
             market = None
             if prices and keys:
                 market = f.MarketSeriesV3(
@@ -314,23 +459,40 @@ def analyze(
                     adjustment_version=str(binding),
                     bars=[bars[k] for k in keys],
                 )
-            used = {eid for s in series for p in s.points for eid in p.evidence_ids}
+            if not start:
+                series.extend(profiles)
+            used: set[str] = set()
             used.update(eid for stat in stats for p in stat.items for eid in p.evidence_ids)
             used.update(eid for k in keys if k in bars for eid in bars[k].evidence_ids)
             gaps = ["preview_truncated"] if preview and len(order) > 20 else []
-            pages.append(
+            fixed = dict(common, columns=columns, stats=stats, market=market)
+            overhead = len(
                 page(
                     "lab",
                     at,
                     "dev_only_unverified",
-                    **common,
-                    columns=columns,
-                    series=series,
-                    market=market,
-                    stats=stats,
+                    **fixed,
                     sources=[refs[k] for k in sorted(used)],
-                    status="partial" if gaps else "ready",
-                    gaps=gaps,
                 )
+                .model_dump_json()
+                .encode()
             )
+            for index, (chunk, linked) in enumerate(
+                batches(series, refs, sorted(used), overhead=overhead, stat_count=len(stats) * 8)
+            ):
+                pages.append(
+                    page(
+                        "lab",
+                        at,
+                        "dev_only_unverified",
+                        **common,
+                        columns=columns,
+                        series=chunk,
+                        market=market if not index else None,
+                        stats=stats if not index else [],
+                        sources=linked,
+                        status="partial" if gaps else "ready",
+                        gaps=gaps,
+                    )
+                )
         return pages

@@ -373,7 +373,10 @@ async def test_live_finance_binds_both_views_and_rejects_unsupported_free_text()
     assert FALLBACK in report.gaps and "缺少股价" in report.gaps
     assert any(q.score == Decimal("0.0") for q in report.quality_dimensions)
     text = report.model_dump_json()
-    assert all(x not in text for x in ["999", "加仓", "建议买入", "sec:fake", "300%"])
+    assert "毛利率999%" in text
+    assert all(
+        x not in text for x in ["收入999", "另一解释999", "加仓", "建议买入", "sec:fake", "300%"]
+    )
     assert "跟踪客户需求" in text
     claims = [
         b
@@ -457,3 +460,118 @@ async def test_native_search_policy_budget_and_metadata():
     assert len(rows) == 1 and rows[0].url == "https://www.reuters.com/a"
     assert not await adapter.collect_web(runtime, monotonic() + 10)
     assert len(events) == 2
+
+
+def test_sec_comparable_periods_and_mixed_live_claims():
+    from datetime import date
+
+    from stock_assistant.modules.research.finance_math import Fact
+    from stock_assistant.modules.research.v3_harness_finance import attach_finance, finance_evidence
+    from stock_assistant.modules.research.v3_harness_runtime import ReportDraft
+    from stock_assistant.modules.research.v3_live_report import (
+        FALLBACK,
+        LiveReport,
+        _matches,
+        _safe,
+        _tokens,
+        dimensions,
+    )
+
+    req = question("英伟达经营质量如何", refs=("XNAS:NVDA",))
+    req.source_policy = "authorized_all"
+    runtime = Runtime(
+        req, PERMISSIONS.model_copy(update={"allow_governed_web": True}), [], None, None, None, ()
+    )
+    facts = []
+    for year in (2024, 2025):
+        for name, start, end in (("FY", 1, 12), ("Q", 7, 9), ("YTD", 1, 9)):
+            for metric, amount in dict(
+                revenue=1250 if year == 2025 else 1000,
+                net_income=150 if year == 2025 else 100,
+                gross_profit=(750 if year == 2025 else 500) if name == "Q" else 250,
+                cfo=120,
+                capex=20,
+            ).items():
+                facts.append(
+                    Fact(
+                        "XNAS:NVDA",
+                        metric,
+                        Decimal(amount * 1000000),
+                        "USD",
+                        date(year, start, 1),
+                        date(year, end, 31 if end == 12 else 30),
+                        EARLY,
+                        f"sec:{year}{name}:{metric}",
+                    )
+                )
+    rows = finance_evidence(facts, EARLY)
+    assert len(rows) == 30
+    web = rows[0].model_copy(update={"evidence_id": "web:event", "excerpt": "产品动态"})
+    attach_finance(runtime, [*rows, web])
+    q = {
+        x["metric_id"]: x
+        for x in runtime.finance_context
+        if x.get("metric_id") and x["period"].startswith("2025-07")
+    }
+    assert {
+        k: Decimal(q[k]["value"])
+        for k in (
+            "revenue_yoy",
+            "net_income_yoy",
+            "gross_margin_delta_pp",
+            "net_margin_delta_pp",
+            "fcf",
+        )
+    } == {
+        "revenue_yoy": 25,
+        "net_income_yoy": 50,
+        "gross_margin_delta_pp": 10,
+        "net_margin_delta_pp": 2,
+        "fcf": 100,
+    }
+    assert dimensions(runtime)[0].score == 25
+    assert dimensions(runtime)[1].score == 5
+    sentence = "2025年9月30日 B200 营收为1,250百万美元,增长25%。"
+    claim = dict(
+        section="thesis",
+        category="inference",
+        plain_text=sentence,
+        professional_text="3Q25 营收同比25%,sell-through 待观察",
+        citations=[*q["revenue_yoy"]["citations"].split(","), "web:event"],
+        calculation_id=q["revenue_yoy"]["calculation_id"],
+        direction="positive",
+        alternative_explanation="也可能是9月交付集中。",
+    )
+    fcf = dict(
+        claim,
+        plain_text="简化自由现金流100百万美元",
+        professional_text="FCF 100百万美元",
+        citations=q["fcf"]["citations"].split(","),
+        calculation_id=q["fcf"]["calculation_id"],
+    )
+    draft = ReportDraft.model_validate(
+        dict(
+            headline="FY25 B200",
+            core_thesis=sentence,
+            claims=[claim, fcf],
+            gaps=["还缺2份文件"],
+            hypothesis_suggestions=["下季毛利率维持70%以上"],
+            chart_intents=[],
+        )
+    )
+    result = LiveReport(runtime, draft)
+    assert result.thesis == sentence and result.headline == draft.headline
+    assert (
+        len(result.groups["thesis"]) == 2 and result.groups["open"] and runtime.gaps == draft.gaps
+    )
+    draft.core_thesis = "营收1,251百万美元"
+    draft.claims[0].professional_text = "增长26%"
+    draft.claims[1].plain_text = "建议买入"
+    rejected = LiveReport(runtime, draft)
+    assert not rejected.thesis and "thesis" not in rejected.groups and FALLBACK in runtime.gaps
+    assert _safe("不构成买入或卖出建议,不设目标价。sell-side 单一元器件 万亿市场 翻了一倍")
+    assert not _safe("不构成买入或卖出建议,但立刻加仓")
+    assert not _safe("保证收益")
+    assert not _tokens("FY 25 第三季度 近3个月 Item 1A Top 10 GB200 H100 H20 10-K 10-Q 8-K")
+    assert _matches(Decimal("1.2"), "%", Decimal("1.25"), "%")
+    assert _matches(Decimal("1.3"), "%", Decimal("1.25"), "%")

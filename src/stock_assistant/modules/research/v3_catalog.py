@@ -298,8 +298,17 @@ class Issuer:
     valid_until: datetime | None = None
 
 
+# Conservative directory baselines, independent of the cache refresh date.
+_BASELINES = {
+    "XNAS:NVDA": (1999, 1, 22),
+    "XNAS:GOOGL": (2014, 4, 3),
+    "XNAS:META": (2012, 5, 18),
+    "XNAS:TSLA": (2010, 6, 29),
+    "XNAS:AVGO": (2009, 8, 6),
+}
+
 SEEDS = tuple(
-    Issuer(ref, cik, aliases, datetime(2026, 12, 16, tzinfo=UTC))
+    Issuer(ref, cik, aliases, datetime(*_BASELINES.get(ref, (1999, 1, 1)), tzinfo=UTC))
     for ref, cik, aliases in [
         ("XNAS:NVDA", "0001045810", ("英伟达", "辉达", "NVIDIA")),
         ("XNAS:AMD", "0000002488", ("超威半导体", "Advanced Micro Devices")),
@@ -353,7 +362,9 @@ def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResol
                 matched_alias=keyword,
                 data_authenticity="synthetic_demo",
             )
-    phrase = unicodedata.normalize("NFKC", query.q).casefold().strip()
+    original = unicodedata.normalize("NFKC", query.q).strip()
+    phrase = original.casefold()
+    incidental: dict[str, InstrumentResolveCandidateV3] = {}
     fuzzy = False
     for issuer in (*SEEDS, *extra):
         if issuer.known_at > query.as_of or (
@@ -363,14 +374,31 @@ def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResol
         code = issuer.ref.split(":")[1]
         exact = re.search(r"(?<![a-z0-9.])" + re.escape(code.casefold()) + r"(?![a-z0-9.])", phrase)
         matched = next(
-            (a for a in sorted(issuer.aliases, key=len, reverse=True) if a.casefold() in phrase),
+            (
+                a
+                for a in sorted(issuer.aliases, key=len, reverse=True)
+                if a.casefold() != code.casefold() and a.casefold() in phrase
+            ),
             None,
         )
+        destination = candidates
+        if (
+            issuer not in SEEDS
+            and exact
+            and not matched
+            and phrase != code.casefold()
+            and issuer.ref.casefold() not in phrase
+        ):
+            if not re.search(
+                r"(?<![A-Za-z0-9.])" + re.escape(code) + r"(?![A-Za-z0-9.])", original
+            ):
+                continue
+            destination = incidental
         if not exact and not matched:
             if len(phrase) < 3 or not any(a.casefold().startswith(phrase) for a in issuer.aliases):
                 continue
             fuzzy = True
-        candidates.setdefault(
+        destination.setdefault(
             issuer.ref,
             InstrumentResolveCandidateV3(
                 schema_version="3.0",
@@ -382,6 +410,8 @@ def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResol
                 data_authenticity="dev_only_unverified",
             ),
         )
+    if not any(c.kind == "instrument" for c in candidates.values()):
+        candidates.update(incidental)
     hints = _hints(query)
     return InputResolutionResultV3(
         schema_version="3.0",
@@ -393,3 +423,16 @@ def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResol
         or len(candidates) > 1
         or len({h.unit for h in hints if h.unit}) > 1,
     )
+
+
+def without_background(result: InputResolutionResultV3) -> InputResolutionResultV3:
+    instruments = [c for c in result.candidates if c.kind == "instrument"]
+    if (
+        len(instruments) == 1
+        and len(result.candidates) > 1
+        and all(c.kind in ("instrument", "macro") for c in result.candidates)
+        and instruments[0].ref != "XNYS:TSM"
+        and len({h.unit for h in result.hints if h.unit}) <= 1
+    ):
+        return result.model_copy(update={"candidates": instruments, "needs_confirmation": False})
+    return result

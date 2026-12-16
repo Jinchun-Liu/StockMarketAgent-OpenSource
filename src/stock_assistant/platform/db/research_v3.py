@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_directive import resolve_directive
-from stock_assistant.modules.research.v3_tools import resolve_input
+from stock_assistant.modules.research.v3_tools import resolve_scope
 from stock_assistant.platform.db.v3_access import intersection, preferences, require
 from stock_assistant.platform.db.v3_assets import AssetRepository, bind_evidence
 from stock_assistant.platform.db.v3_budget import BudgetRepository, new_task, usage
@@ -378,7 +378,7 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
                     )
                 require(effective, "instrument-directory")
                 require(effective, "filings-disclosures")
-                resolved = resolve_input(request.payload.body.question, row["as_of"])
+                resolved = resolve_scope(request.payload.body.question, row["as_of"])
                 if (
                     original.source_policy == "attachments_only"
                     or resolved.needs_confirmation

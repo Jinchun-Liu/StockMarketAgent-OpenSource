@@ -148,15 +148,25 @@ class Finance:
                 db,
                 f"""SELECT h.hypothesis_id,h.prior_probability,h.scheduled_at,
                 r.review_id,r.review_json->>'ruling' AS ruling
-                FROM v3_hypotheses h JOIN v3_report_versions v ON v.owner_actor_id=h.owner_actor_id
-                AND v.session_id=h.source_session_id AND v.version=h.source_report_version
+                FROM v3_hypotheses h LEFT JOIN v3_report_versions v
+                ON v.owner_actor_id=h.owner_actor_id AND v.session_id=h.linked_session_id
+                AND v.version=h.source_report_version
                 LEFT JOIN LATERAL (SELECT review_id,review_json FROM v3_hypothesis_reviews
                     WHERE owner_actor_id=h.owner_actor_id AND hypothesis_id=h.hypothesis_id AND
                     reviewed_at<=:at
                     ORDER BY reviewed_at DESC,review_id DESC LIMIT 1) r ON true
                 WHERE h.owner_actor_id=:o AND {VISIBLE_HYPOTHESIS} AND h.established_at<=:at
                 AND (CAST(:view AS text) IS NULL OR h.status=:view) AND
-                v.report_json->>'data_authenticity'=:cohort
+                COALESCE(v.report_json->>'data_authenticity', CASE
+                    WHEN EXISTS (SELECT FROM unnest(h.evidence_ids || h.ruling_sources) AS src
+                        WHERE src ~ '^(sec:|web:|mat:|bar:|market:|behavior:|behavior-pressure)'
+                        OR src ~ '^(sec-edgar|governed-web|user-material)')
+                    THEN 'dev_only_unverified'
+                    WHEN EXISTS (SELECT FROM unnest(h.evidence_ids || h.ruling_sources) AS src
+                        WHERE src ~ '^(demo-|synthetic|scenario:|replay:|annual)'
+                        OR src ~ '^(yc|hj|dh)[0-9]')
+                    THEN 'synthetic_demo'
+                    END)=:cohort
                 ORDER BY h.hypothesis_id""",  # noqa: S608 - constant visibility predicate
                 o=actor.actor_id,
                 at=at,
@@ -214,20 +224,12 @@ class Finance:
                     calculation_id=q.ref,
                     formula="legacy_snapshot_absent" if q.ref else None,
                 )
-            if "sec_rights" in head["rights_json"]:
-                from stock_assistant.platform.sources.sec_edgar import SecPolicy
-
-                policy = SecPolicy()
-                if not policy.enabled or policy.digest != head["rights_json"]["sec_rights"]:
-                    raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "SEC rights changed")
-            for plugin in head["rights_json"]["plugins"]:
-                require(grants, plugin)
             secret = head["rights_json"]["cursor_key"]
             scope = str((args, head["as_of"], head["generation"], grants.model_dump_json()))
             index = _index(q.cursor, secret, scope)
             row = await one(
                 db,
-                """SELECT payload_json,EXISTS(SELECT 1 FROM v3_analysis_snapshots n
+                """SELECT payload_json,rights_json,EXISTS(SELECT 1 FROM v3_analysis_snapshots n
                 WHERE n.owner_actor_id=:o AND n.session_id=:s AND n.version=:v AND n.view=:view
                 AND n.window_key=:w AND n.ref_key=:r AND n.page_no=:i+1) AS more
                 FROM v3_analysis_snapshots WHERE owner_actor_id=:o AND session_id=:s AND version=:v
@@ -235,6 +237,15 @@ class Finance:
                 **args,
                 i=index,
             )
+        rights = row["rights_json"]
+        if "sec_rights" in rights:
+            from stock_assistant.platform.sources.sec_edgar import SecPolicy
+
+            policy = SecPolicy()
+            if not policy.enabled or policy.digest != rights["sec_rights"]:
+                raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "SEC rights changed")
+        for plugin in rights["plugins"]:
+            require(grants, plugin)
         token = _cursor(secret, scope, index + 1, int(time.time()) + 900) if row["more"] else None
         return f.AnalysisPageV3.model_validate(
             row["payload_json"] | {"has_more": bool(token), "next_cursor": token}

@@ -71,13 +71,12 @@ def citation(annotation: object, text: str, call: str, number: int) -> Citation 
         or not isinstance(title, str)
         or not title.strip()
         or len(url) > 2048
-        or len(title) > 512
         or not url.startswith("https://")
         or re.search(r"[\s\\\x00-\x1f\x7f]", url)
         or re.search(r"[\x00-\x1f\x7f]", title)
         or type(start) is not int
         or type(end) is not int
-        or not 0 <= start < end <= len(text)
+        or not 0 <= start <= end <= len(text)
     ):
         return None
     try:
@@ -118,4 +117,4 @@ def citation(annotation: object, text: str, call: str, number: int) -> Citation 
     ):
         return None
     clean_url = urlunsplit(("https", host, parts.path, "", ""))
-    return Citation(clean_url, title.strip(), call, number, start, end)
+    return Citation(clean_url, title.strip()[:512], call, number, start, end)

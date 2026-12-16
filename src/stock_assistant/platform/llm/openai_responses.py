@@ -171,7 +171,7 @@ def _parse_output(
                 continue
             if item.get("status", "completed") != "completed":
                 raise ProviderFailure("incomplete")
-            if item["type"] == "web_search_call":
+            if item["type"] in {"web_search_call", "web_search_preview_call"}:
                 ref = item.get("id")
                 if (
                     web is None

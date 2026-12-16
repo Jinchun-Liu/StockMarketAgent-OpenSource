@@ -786,3 +786,183 @@ async def test_n04b_p202_browser_audio_offline_no_storage(browser: Browser) -> N
                           WHERE task_name<>'mutation.receipt' OR dispatched_at IS NULL)
         """)
         )
+
+
+async def test_live_bootstrap_respects_persisted_export_and_macro_context(browser, monkeypatch):
+    from stock_assistant.platform.db.v3_worker import ResponsesSettings
+
+    monkeypatch.setattr(ResponsesSettings, "prices", lambda self: object())
+    api = browser.api
+    assert (await api("workbench-bootstrap"))["mode"] == "live_astra"
+    await api("permissions", V | {"allow_external_model_export": False}, "PATCH")
+    bootstrap = await api("workbench-bootstrap")
+    assert bootstrap["mode"] == "offline_deterministic"
+    assert not bootstrap["permissions"]["allow_external_model_export"]
+    created = await api(
+        "research-sessions",
+        V
+        | {
+            "question": "在当前利率与 AI 浪潮下你看好英伟达吗",
+            "subjects": [],
+            "as_of": "2025-10-01T00:00:00Z",
+        },
+    )
+    session = await api("research-sessions/" + created["session_id"])
+    assert [s["ref"] for s in session["request"]["subjects"]] == ["XNAS:NVDA"]
+
+
+async def test_retained_hypothesis_calibration_and_identity_trace(browser, monkeypatch):
+    api = browser.api
+    sid = (await api("research-sessions", ANOMALY))["session_id"]
+    await browser.work()
+    base = f"research-sessions/{sid}/results/1"
+    report = await api(base)
+    calc = report["calculations"][0]
+    trace = await api(base + "/analyses?view=trace&ref=" + calc["calculation_id"])
+    identity = trace["series"][0]["points"][0]["calculation_id"]
+    assert identity.startswith("identity.v1:")
+    await api(base + "/analyses?view=trace&ref=" + identity, expected=200)
+    h = await api("hypotheses", hypothesis_payload(sid))
+    await api(f"hypotheses/{h['hypothesis_id']}/reviews", V, scenario="annual_standard")
+
+    async def scores():
+        response = await browser.client.get(
+            "/api/v3/hypotheses",
+            headers={"Accept": "application/vnd.stockassistant.calibration.v3.1+json"},
+        )
+        assert response.status_code == 200
+        return {s["metric_id"]: s["points"][0]["value"] for s in response.json()["data"]["series"]}
+
+    from stock_assistant.platform.db import v3_finance
+
+    monkeypatch.setattr(v3_finance, "utc_now", lambda: datetime(2027, 6, 1, tzinfo=UTC))
+    before = await scores()
+    assert before["total_n"] == "1" and before["brier"] == "0.1225"
+    await api(f"research-sessions/{sid}?delete_hypotheses=false", method="DELETE")
+    async with browser.service.engine.connect() as db:
+        assert (
+            await db.scalar(
+                text("select count(*) from v3_hypotheses where linked_session_id is null")
+            )
+            == 1
+        )
+    assert await scores() == before
+
+
+async def test_csv_lab_trace_and_official_events(browser, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from stock_assistant.platform.sources.sec_edgar import (
+        SecEdgar,
+        parse_companyfacts,
+        resolve_issuer,
+    )
+
+    api = browser.api
+    roles = ["date", "open", "high", "low", "close", "volume"]
+    csv = ",".join(roles) + "\n2025-02-20,10,12,8,11,100\n2025-02-21,11,15,10,14,120\n"
+    material = await api(
+        "materials",
+        V
+        | dict(
+            kind="csv",
+            filename="prices.csv",
+            content_base64=base64.b64encode(csv.encode()).decode(),
+        ),
+    )
+    mid = material["material_id"]
+    body = dict(
+        schema_version="3.1",
+        mode="confirm",
+        table_id="CSV",
+        subject_ref="XNAS:NVDA",
+        date_format="iso",
+        currency="USD",
+        timezone="America/New_York",
+        adjustment="raw",
+        columns=[
+            dict(
+                schema_version="3.1",
+                column_id=cid,
+                label=role,
+                role=role,
+                unit="USD",
+                multiplier="1",
+            )
+            for cid, role in zip("ABCDEF", roles, strict=True)
+        ],
+    )
+    preview = await api(f"materials/{mid}/analysis-preview", body)
+    at = datetime.now(UTC)
+    issuer = resolve_issuer("NVDA", at)
+    acc = "0001045810-25-000001"
+    doc = dict(
+        form="10-K",
+        acceptanceDateTime="20250220163000",
+        filingDate="2025-02-20",
+        primaryDocument="report.htm",
+    )
+    gaap = {
+        name: {
+            "units": {
+                "USD": [
+                    dict(
+                        start=f"{year}-01-01",
+                        end=f"{year}-12-31",
+                        accn=acc,
+                        form="10-K",
+                        val=amount * 1000000,
+                    )
+                    for year in (2023, 2024)
+                ]
+            }
+        }
+        for name, amount in [("Revenues", 100), ("NetIncomeLoss", 10), ("GrossProfit", 50)]
+    }
+    facts = parse_companyfacts(
+        issuer, {acc: doc}, {"cik": issuer.cik, "facts": {"us-gaap": gaap}}, at
+    )
+    monkeypatch.setenv("SEC_EDGAR_USER_AGENT", "fixture")
+    monkeypatch.setattr(SecEdgar, "collect", AsyncMock(return_value=facts))
+    sid = (
+        await api(
+            "research-sessions?lab_binding_id=" + preview["lab_binding_id"],
+            V
+            | dict(
+                question="英伟达经营趋势如何",
+                execution_mode_preference="offline_deterministic",
+                source_policy="authorized_all",
+                material_refs=[mid],
+            ),
+        )
+    )["session_id"]
+    await browser.work()
+    path = f"research-sessions/{sid}/results/1/analyses?view="
+    lab = await api(path + "lab")
+    assert {"histogram", "heatmap"} <= {s["plot"] for s in lab["series"]}
+    for bar in lab["market"]["bars"]:
+        trace = await api(path + "trace&ref=" + bar["calculation_id"])
+        assert [p["label"] for p in trace["series"][0]["points"]] == roles[1:]
+    market = await api(path + "market&window=day")
+    first, second = market["market"]["bars"]
+    assert not first["event_ids"] and len(second["event_ids"]) == 1
+    assert second["event_ids"][0] in {f.evidence_id for f in facts}
+    overview = await api(path + "overview")
+    assert {"spark", "line", "bar"} <= {s["plot"] for s in overview["series"]}
+    assert {"value", "yoy", "delta_pp"} <= {s["role"] for s in overview["series"]}
+    peer = resolve_issuer("AMD", at)
+    peer_facts = parse_companyfacts(
+        peer, {acc: doc}, {"cik": peer.cik, "facts": {"us-gaap": gaap}}, at
+    )
+    collect = AsyncMock(return_value=peer_facts)
+    monkeypatch.setattr(SecEdgar, "collect", collect)
+    follow = V | dict(mode="continue_investigation", question="加入 AMD 对比", report_version=1)
+    endpoint = f"research-sessions/{sid}/questions"
+    await api(endpoint, follow)
+    await api(endpoint, follow | {"confirmed_budget_units": "0"})
+    await browser.work()
+    collect.assert_awaited_once_with(peer)
+    revised = await api(path.replace("/1/", "/2/") + "overview")
+    assert revised["as_of"] == overview["as_of"]
+    assert {s["subject_ref"] for s in revised["series"]} == {"XNAS:AMD", "XNAS:NVDA"}
+    assert await api(path + "overview") == overview

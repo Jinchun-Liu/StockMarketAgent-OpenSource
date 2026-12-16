@@ -22,7 +22,7 @@ from stock_assistant.modules.research.v3_harness_methods import canonical
 from stock_assistant.modules.research.v3_harness_runtime import PLUGINS
 from stock_assistant.modules.research.v3_pdf import evidence_appendix, render_pdf
 from stock_assistant.modules.research.v3_questions import match_report, selection_action
-from stock_assistant.modules.research.v3_tools import resolve_input
+from stock_assistant.modules.research.v3_tools import resolve_input, resolve_scope
 from stock_assistant.platform.db.v3_access import (
     change_permissions,
     current,
@@ -54,7 +54,7 @@ def call[T: v.V3Contract](request: v.ResearchCallV3[Any], payload: T) -> v.Resea
 
 
 def subjects(question: str, body: v.ResearchRequestCreateV3) -> list[v.ResearchSubjectRefV3]:
-    result = resolve_input(question, body.as_of or utc_now())
+    result = resolve_scope(question, body.as_of or utc_now())
     if result.needs_confirmation and result.candidates:
         raise ApplicationError(ErrorCode.CONFLICT, "CONFIRM_SUBJECTS")
     return [
@@ -180,12 +180,12 @@ class Workbench(History, Inputs, Finance):
         self.delete_session = self.repo.tombstone
 
     async def bootstrap(self, request: v.ResearchCallV3[v.V3Contract]) -> v.WorkbenchBootstrapV3:
-        principal = request.principal
-        result = v3_catalog.bootstrap(principal)
-        result.budget = await self.repo.budget(principal.actor_id)
-        if ResponsesSettings().prices() and principal.permissions.allow_external_model_export:
-            result.mode = "hybrid_synthetic"
-        if "history-hypotheses" in principal.permissions.enabled_plugin_ids:
+        actor = await current(self.engine, request.principal)
+        result = v3_catalog.bootstrap(actor)
+        result.budget = await self.repo.budget(actor.actor_id)
+        if ResponsesSettings().prices() and actor.permissions.allow_external_model_export:
+            result.mode = "live_astra"
+        if "history-hypotheses" in actor.permissions.enabled_plugin_ids:
             page = await self.repo.list_sessions(call(request, v.PageQueryV3(schema_version="3.0")))
             result.recent_unfinished = [
                 x
@@ -200,7 +200,7 @@ class Workbench(History, Inputs, Finance):
                         WHERE owner_actor_id=:o AND {VISIBLE_HYPOTHESIS} AND
                         status IN ('pending','needs_supplement') AND next_review_at<=now()
                         """,  # noqa: S608 - fixed visibility predicate
-                    o=principal.actor_id,
+                    o=actor.actor_id,
                 )
                 result.due_hypothesis_count = data["n"]
         return result
@@ -346,6 +346,7 @@ class Workbench(History, Inputs, Finance):
                     ),
                 )
             )
+            resolution = v3_catalog.without_background(resolution)
             if resolution.needs_confirmation and resolution.candidates:
                 raise ApplicationError(ErrorCode.CONFLICT, "CONFIRM_SUBJECTS")
             body.subjects = [

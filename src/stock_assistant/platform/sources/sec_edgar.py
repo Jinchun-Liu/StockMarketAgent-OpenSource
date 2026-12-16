@@ -6,11 +6,13 @@ import json
 import os
 import re
 import unicodedata
+import zlib
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import TypeAdapter
@@ -25,7 +27,7 @@ from stock_assistant.modules.research.v3_catalog import SEEDS, Issuer
 from stock_assistant.platform.db.v3_transactions import rows, write
 from stock_assistant.ports.ingestion import RightsPolicyPort, SourceRegistryPort
 
-PARSER = "sec.v1"
+PARSER = "sec.v2"
 FACTS = TypeAdapter(list[Fact])
 ISSUERS = TypeAdapter(list[Issuer])
 TAGS = {
@@ -62,6 +64,41 @@ IFRS = {
     "capex": ("PurchaseOfPropertyPlantAndEquipment",),
 }
 BALANCES = {"assets", "liabilities", "equity", "cash", "receivables"}
+
+
+_MAX_BYTES = 40 * 1024 * 1024
+
+
+async def _read_json_bytes(response: httpx.Response) -> bytes:
+    encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
+    if encoding not in {"identity", "gzip"}:
+        raise ValueError("unsupported encoding")
+    # Buffered transports have already applied HTTP content decoding.
+    if response.is_stream_consumed:
+        if len(response.content) > _MAX_BYTES:
+            raise ValueError("SEC response too large")
+        return response.content
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding == "gzip" else None
+    body = bytearray()
+    try:
+        async for block in response.aiter_raw(65536):
+            while block:
+                part = (
+                    decoder.decompress(block, min(65536, _MAX_BYTES + 1 - len(body)))
+                    if decoder
+                    else block
+                )
+                if len(body) + len(part) > _MAX_BYTES:
+                    raise ValueError("SEC response too large")
+                body.extend(part)
+                block = decoder.unconsumed_tail if decoder else b""
+                if decoder and decoder.unused_data:
+                    raise ValueError("unexpected gzip trailer")
+    except zlib.error as exc:
+        raise ValueError("invalid gzip") from exc
+    if decoder and not decoder.eof:
+        raise ValueError("truncated gzip")
+    return bytes(body)
 
 
 def parse_tickers(payload: dict[str, Any], known_at: datetime) -> tuple[Issuer, ...]:
@@ -154,9 +191,13 @@ def parse_companyfacts(
                             if not amount.is_finite() or abs(amount.adjusted()) > 34:
                                 continue
                             stamp = doc.get("acceptanceDateTime")
-                            disclosed = datetime.fromisoformat(stamp) if stamp else seen
+                            if stamp and re.fullmatch(r"\d{14}", stamp):
+                                disclosed = datetime.strptime(stamp, "%Y%m%d%H%M%S")
+                            else:
+                                disclosed = datetime.fromisoformat(stamp) if stamp else seen
                             if disclosed.utcoffset() is None:
-                                disclosed = seen
+                                disclosed = disclosed.replace(tzinfo=ZoneInfo("America/New_York"))
+                            disclosed = disclosed.astimezone(UTC)
                             if (
                                 disclosed > seen
                                 or date.fromisoformat(raw.get("filed") or doc["filingDate"])
@@ -177,7 +218,7 @@ def parse_companyfacts(
                             unit,
                             start,
                             end,
-                            seen,
+                            disclosed,
                             eid,
                             form.endswith("/A"),
                             taxonomy,
@@ -187,6 +228,7 @@ def parse_companyfacts(
                             f"{form} {acc} {taxonomy}:{tag} {unit} {start or ''}/{end}",
                             f"{issuer.ref} {form}",
                             f"{issuer.cik}:{acc}",
+                            fetched_at=seen,
                         )
                         rank, existing = selected.setdefault(coord, (priority, []))
                         if rank == priority and fact not in existing:
@@ -331,7 +373,7 @@ class SecEdgar:
 
     async def _get(self, url: str, headers: dict[str, str]) -> tuple[httpx.Response, bytes]:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(15, connect=3), transport=self.transport, trust_env=False
+            timeout=httpx.Timeout(25, connect=3), transport=self.transport, trust_env=False
         ) as client:
             for attempt in range(2):
                 await asyncio.sleep(0.5)
@@ -345,14 +387,7 @@ class SecEdgar:
                                 await asyncio.sleep(int(delay))
                                 continue
                         response.raise_for_status()
-                        if response.headers.get("Content-Encoding", "identity") != "identity":
-                            raise ValueError("unsupported encoding")
-                        body = bytearray()
-                        async for block in response.aiter_bytes(65536):
-                            if len(body) + len(block) > 32 * 1024 * 1024:
-                                raise ValueError("SEC response too large")
-                            body.extend(block)
-                        return response, bytes(body)
+                        return response, await _read_json_bytes(response)
                 except (httpx.TimeoutException, httpx.NetworkError):
                     if attempt:
                         raise
@@ -384,7 +419,7 @@ class SecEdgar:
                 old = data[0] if data else None
                 if old and old["fresh"]:
                     return old["payload_json"]
-                headers = {"User-Agent": agent, "Accept-Encoding": "identity"}
+                headers = {"User-Agent": agent, "Accept-Encoding": "gzip, identity"}
                 if old and old["etag"]:
                     headers["If-None-Match"] = old["etag"]
                 if old and old["last_modified"]:
@@ -488,7 +523,7 @@ class SecEdgar:
                             title=fact.title,
                             canonical_url=fact.url,
                             published_at=fact.disclosed_at,
-                            first_seen_at=fact.known_at,
+                            first_seen_at=fact.fetched_at or fact.known_at,
                             fetched_at=utc_now(),
                             payload={"locator": fact.locator, "value": str(fact.value)},
                             payload_owner="sec-edgar",

@@ -32,6 +32,7 @@ class Fact:
     locator: str = ""
     title: str = ""
     document_key: str = ""
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

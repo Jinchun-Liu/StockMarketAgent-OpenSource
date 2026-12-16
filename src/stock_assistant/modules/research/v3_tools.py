@@ -15,6 +15,7 @@ from fractions import Fraction
 from functools import cache
 
 from stock_assistant.contracts import research_v3 as v
+from stock_assistant.modules.research import v3_catalog
 from stock_assistant.modules.research.v3_corpus import (
     DisclosurePageV3,
     SyntheticDisclosureV3,
@@ -36,6 +37,13 @@ def _aliases(doc: SyntheticDisclosureV3) -> tuple[str, ...]:
         *doc.aliases,
         *_FORMER_NAMES.get(doc.company_id, ()),
     )
+
+
+def resolve_scope(q: str, as_of: datetime) -> v.InputResolutionResultV3:
+    result = v3_catalog.resolve(v.ResolveQueryV3(schema_version="3.0", q=q, as_of=as_of))
+    if any(c.ref.startswith(("XNAS:", "XNYS:")) for c in result.candidates):
+        return v3_catalog.without_background(result)
+    return resolve_input(q, as_of)
 
 
 def resolve_input(q: str, as_of: datetime) -> v.InputResolutionResultV3:

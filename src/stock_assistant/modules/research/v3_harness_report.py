@@ -315,6 +315,7 @@ def publish(
         model_id=model_id,
         data_authenticity="dev_only_unverified"
         if r.market
+        or "XSHG:603986" in r.subjects
         or r.materials
         or r.finance_context
         or any(s.startswith(("XNAS:", "XNYS:")) for s in r.subjects)

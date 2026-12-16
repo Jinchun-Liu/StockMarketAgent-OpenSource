@@ -1,5 +1,7 @@
 """Shared constructors for frozen pages and aggregate-only calibration."""
 
+from collections import deque
+from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal, localcontext
 from typing import Any
@@ -42,6 +44,67 @@ def page(
         next_cursor=None,
     )
     return f.AnalysisPageV3.model_validate(data | fields)
+
+
+def batches(
+    series: list[f.MetricSeriesV3],
+    sources: dict[str, f.AnalysisSourceV3],
+    refs: list[str],
+    *,
+    overhead: int = 0,
+    stat_count: int = 0,
+) -> Iterator[tuple[list[f.MetricSeriesV3], list[f.AnalysisSourceV3]]]:
+    """Pack whole series when possible, reserving space for metadata and a cursor."""
+    pending = deque(series)
+    data: list[f.MetricSeriesV3] = []
+    ids: dict[str, None] = {}
+    periods: set[str] = set()
+    coords = set()
+    size = overhead + 2048
+    count = stat_count
+
+    def cost(ref: str) -> int:
+        return len(sources[ref].model_dump_json().encode()) + 1
+
+    for ref in dict.fromkeys(refs):
+        if len(ids) >= 512 or size + cost(ref) >= 1_000_000:
+            yield [], [sources[k] for k in ids]
+            ids = {}
+            size = overhead + 2048
+        ids[ref] = None
+        size += cost(ref)
+    while pending:
+        s = pending.popleft()
+        coord = (s.panel_id, s.subject_ref, s.metric_id, s.window, s.role)
+        new = dict.fromkeys(e for p in s.points for e in p.evidence_ids if e not in ids)
+        times = {p.period for p in s.points}
+        extra = len(s.model_dump_json().encode()) + 1 + sum(cost(k) for k in new)
+        if (
+            len(data) < 48
+            and coord not in coords
+            and len(periods | times) <= 256
+            and count + len(s.points) <= 1024
+            and len(ids) + len(new) <= 512
+            and size + extra < 1_000_000
+        ):
+            data.append(s)
+            coords.add(coord)
+            periods.update(times)
+            count += len(s.points)
+            ids.update(new)
+            size += extra
+        elif data or ids:
+            yield data, [sources[k] for k in ids]
+            data, ids, periods, coords = [], {}, set(), set()
+            size, count = overhead + 2048, stat_count
+            pending.appendleft(s)
+        else:
+            mid = len(s.points) // 2
+            if not mid:
+                raise ValueError("single analysis point exceeds page budget")
+            for part in (s.points[mid:], s.points[:mid]):
+                pending.appendleft(s.model_copy(update={"points": part}))
+    yield data, [sources[k] for k in ids]
 
 
 def calibration(

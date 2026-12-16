@@ -3,6 +3,7 @@
 import json
 import secrets
 from collections import defaultdict
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -13,9 +14,13 @@ from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research import finance_lab, finance_market, finance_metrics
 from stock_assistant.modules.research.finance_math import Trace, Traces, key
-from stock_assistant.modules.research.finance_pages import page
+from stock_assistant.modules.research.finance_pages import batches, page
+from stock_assistant.modules.research.v3_corpus import visible_disclosures
+from stock_assistant.modules.research.v3_directive import resolve_directive
 from stock_assistant.modules.research.v3_evidence import source_ids, validate_bindings
 from stock_assistant.modules.research.v3_pdf import evidence_appendix
+from stock_assistant.modules.research.v3_tools import drilldown
+from stock_assistant.platform.db import v3_market_bars
 from stock_assistant.platform.db.v3_acquisition import sealed
 from stock_assistant.platform.db.v3_transactions import Lease, rows, write
 from stock_assistant.platform.sources.sec_edgar import SecPolicy
@@ -25,8 +30,6 @@ type Pages = list[tuple[str, f.AnalysisPageV3]]
 
 def _source(item: v.EvidenceDrilldownV3) -> f.AnalysisSourceV3:
     if item.evidence_id.startswith("web:"):
-        from datetime import datetime
-
         retrieved = datetime.fromisoformat(item.section_path[1])
         return f.AnalysisSourceV3(
             schema_version="3.1",
@@ -160,27 +163,54 @@ async def prepare(
         gaps: list[str] | None = None,
         **fields: Any,
     ) -> None:
-        data = series or []
-        ids = dict.fromkeys(
-            [*(refs or []), *(e for s in data for p in s.points for e in p.evidence_ids)]
+        market = fields.get("market")
+        overhead = len(market.model_dump_json().encode()) if market else 0
+        overhead += sum(len(g.encode()) + 4 for g in gaps or []) + len(
+            str(fields.get("formula", "")).encode()
         )
-        available = bool(
-            ids or fields.get("market") or any(not p.is_missing for s in data for p in s.points)
-        )
-        reasons = gaps or ([] if available else ["source_unavailable"])
-        result = page(
-            view,
-            at,
-            report.data_authenticity,
-            sid=sid,
-            version=report.version,
-            series=data,
-            sources=[sources[k] for k in ids],
-            gaps=reasons,
-            status="unavailable" if not available else "partial" if reasons else "ready",
-            **fields,
-        )
-        pages.append((window, result))
+        packed = batches(series or [], sources, refs or [], overhead=overhead)
+        if market:
+            # Bars and their indicators must stay together, including all event references.
+            parts = list(packed)
+            if len(parts) > 1:
+                middle = len(market.bars) // 2
+                if not middle:
+                    raise ApplicationError(ErrorCode.PAYLOAD_TOO_LARGE, "Market bar exceeds limit")
+                for bars in (market.bars[:middle], market.bars[middle:]):
+                    days = {str(b.day) for b in bars}
+                    aligned = [
+                        s.model_copy(update={"points": points})
+                        for s in series or []
+                        if (points := [p for p in s.points if p.period in days])
+                    ]
+                    add(
+                        view,
+                        window,
+                        market=market.model_copy(update={"bars": bars}),
+                        series=aligned,
+                        refs=[eid for b in bars for eid in b.evidence_ids + b.event_ids],
+                        gaps=gaps,
+                    )
+                return
+            packed = iter(parts)
+        for data, linked in packed:
+            available = bool(
+                linked or market or any(not p.is_missing for s in data for p in s.points)
+            )
+            reasons = gaps or ([] if available else ["source_unavailable"])
+            result = page(
+                view,
+                at,
+                report.data_authenticity,
+                sid=sid,
+                version=report.version,
+                series=data,
+                sources=linked,
+                gaps=reasons,
+                status="unavailable" if not available else "partial" if reasons else "ready",
+                **fields,
+            )
+            pages.append((window, result))
 
     memo = list(
         dict.fromkeys(
@@ -189,12 +219,18 @@ async def prepare(
     )
     for start in range(0, max(1, len(memo)), 256):
         add("memo", refs=memo[start : start + 256])
+    registered = {c.calculation_id for c in report.calculations}
     for calc in report.calculations:
         inputs = []
         for n, (ref, amount) in enumerate(
             zip(calc.operand_evidence_ids, calc.operands, strict=True)
         ):
             leaves = source_ids(report, [ref])
+            identity = (
+                ref
+                if ref in registered
+                else "identity.v1:" + key(ref, amount, calc.unit, calc.period)
+            )
             inputs.append(
                 v.ChartDataPointV3(
                     schema_version="3.0",
@@ -204,10 +240,12 @@ async def prepare(
                     period=calc.period,
                     value=amount,
                     evidence_ids=leaves,
-                    calculation_id=ref,
+                    calculation_id=identity,
                     known_at=max(sources[e].known_at for e in leaves),
                 )
             )
+            if ref not in registered:
+                traces.setdefault(identity, Trace(f"identity.v1 {ref} → {amount}", [inputs[-1]]))
         traces[calc.calculation_id] = Trace(
             f"{calc.operator}@3.0 {calc.scope} {calc.period} → {calc.result} {calc.unit}", inputs
         )
@@ -219,14 +257,30 @@ async def prepare(
                 else ([], ["source_unavailable"])
             )
             if view == "fundamentals" and window == f.WindowV3.FY:
-                spark = [
-                    s.model_copy(update={"plot": "spark"})
+                core = [
+                    s
                     for s in metrics
-                    if s.metric_id in {"revenue", "net_income", "cfo"} and s.role == "value"
+                    if s.panel_id in {"income", "profitability", "cashflow"}
+                    and s.metric_id
+                    in {"revenue", "net_income", "gross_margin", "net_margin", "cfo", "fcf"}
+                    and s.role in {"value", "yoy", "delta_pp"}
                 ]
-                add("overview", series=spark, refs=memo[:128])
-            for index in range(0, max(1, len(metrics)), 16):
-                add(view, window, series=metrics[index : index + 16], gaps=gaps)
+                spark = [
+                    s.model_copy(
+                        update={
+                            "plot": "spark",
+                            "panel_id": "overview_spark",
+                            "points": [
+                                p.model_copy(update={"chart_point_id": "spark:" + p.chart_point_id})
+                                for p in s.points
+                            ],
+                        }
+                    )
+                    for s in core
+                    if s.role == "value"
+                ]
+                add("overview", series=spark + core, refs=memo[:128])
+            add(view, window, series=metrics, gaps=gaps)
     lab = await _lab(db, lease, traces)
     if not lab:
         add("lab", gaps=["not_applicable"])
@@ -251,13 +305,25 @@ async def prepare(
                 ),
             )
         )
-    evidence[:] = list(bound.values())
     subject = subjects[0] if subjects else ""
     candles = [b for p in lab if p.market for b in p.market.bars]
-    template = lab[0].market if lab else None
-    if template:
-        subject = template.subject_ref
-    elif (
+    template = next((p.market for p in lab if p.market and p.market.subject_ref == subject), None)
+    calendar = None
+    reason = "market_display_not_granted"
+    if not template and subject == "XSHG:603986":
+        template, calendar, reason = await v3_market_bars.daily(db, lease, at)
+        if template:
+            candles = template.bars
+            await _bind_bars(
+                db,
+                lease,
+                subject,
+                candles,
+                sources,
+                template.source_id,
+                template.adjustment_version,
+            )
+    elif not template and (
         subject.startswith("demo-")
         and report.data_authenticity == "synthetic_demo"
         and "financials-market" in lease.principal.permissions.enabled_plugin_ids
@@ -275,9 +341,45 @@ async def prepare(
             adjustment_version="synthetic-market.v1",
             bars=candles[:1],
         )
+    events: dict[str, datetime] = {}
+    seen_docs = set()
+    for fact in sorted(facts, key=lambda x: (x.known_at, x.evidence_id)):
+        if fact.subject_ref == subject and fact.document_key not in seen_docs:
+            events[fact.evidence_id] = max(fact.disclosed_at or fact.known_at, fact.known_at)
+            seen_docs.add(fact.document_key)
+    request = lease.session.request
+    grants = lease.principal.permissions
+    directive = resolve_directive(
+        request.question, supplement=lease.checkpoint.get("instruction") == request.question
+    )
+    for doc in visible_disclosures(at):
+        if (
+            not template
+            or subject not in {doc.company_id, doc.ticker}
+            or "filings-disclosures" not in grants.enabled_plugin_ids
+            or request.source_policy == "attachments_only"
+            or (
+                request.source_policy == "custom"
+                and not {doc.source_id, doc.document_id}.intersection(request.allowed_sources)
+            )
+        ):
+            continue
+        event_ref = next(
+            (k for k, item in bound.items() if item.document_version == doc.document_id), None
+        )
+        if not event_ref and not directive.restricted:
+            event_ref = next((cell.evidence_id for part in doc.pages for cell in part.cells), None)
+            if event_ref:
+                bound[event_ref] = drilldown(
+                    event_ref, at, allow_raw=grants.allow_raw_disclosure_text
+                )
+                sources[event_ref] = _source(bound[event_ref])
+        if event_ref:
+            events[event_ref] = max(doc.disclosed_at, doc.known_at)
+    evidence[:] = list(bound.values())
     for interval in (f.WindowV3.DAY, f.WindowV3.WEEK):
         if not template:
-            add("market", interval, gaps=["market_display_not_granted"])
+            add("market", interval, gaps=[reason])
             continue
         bars, indicators, gaps = finance_market.market(
             subject,
@@ -287,6 +389,8 @@ async def prepare(
             as_of=at,
             currency=template.currency,
             timezone=template.timezone,
+            events=events,
+            calendar=calendar,
         )
         if not bars:
             add("market", interval, gaps=gaps)
@@ -339,17 +443,28 @@ async def _bind_bars(
     subject: str,
     bars: list[f.PriceBarV3],
     sources: dict[str, f.AnalysisSourceV3],
+    source_id: str = "synthetic-market",
+    version: str = "synthetic-market.v1",
 ) -> None:
-    did = UUID(key("synthetic-market.v1", subject))
+    synthetic = source_id == "synthetic-market"
+    did = UUID(
+        key(version, subject)
+        if synthetic
+        else key(source_id, subject, version, *[b.calculation_id for b in bars])
+    )
     await write(
         db,
         """INSERT INTO v3_canonical_disclosures
         (disclosure_id,source_id,document_key,revision_no,parser_version,disclosed_at,known_at,
         period_start,period_end,object_ref,rights_ref,logical_bytes)
-VALUES(:id,'synthetic-market',:subject,1,'v1',:at,:at,:first,:last,:subject,'synthetic_demo',0)
+VALUES(:id,:source,:doc,1,:version,:at,:at,:first,:last,:subject,:rights,0)
         ON CONFLICT DO NOTHING""",
         id=did,
         subject=subject,
+        source=source_id,
+        doc=subject if synthetic else str(did),
+        version="v1" if synthetic else version,
+        rights="synthetic_demo" if synthetic else "dev_only_unverified",
         at=bars[0].known_at,
         first=bars[0].day,
         last=bars[-1].day,
@@ -359,9 +474,9 @@ VALUES(:id,'synthetic-market',:subject,1,'v1',:at,:at,:first,:last,:subject,'syn
         ref = bar.evidence_ids[0]
         sources[ref] = f.AnalysisSourceV3(
             schema_version="3.1",
+            source_id=source_id,
+            kind="synthetic_demo" if synthetic else "market_data",
             evidence_id=ref,
-            source_id="synthetic-market",
-            kind="synthetic_demo",
             title=subject,
             locator=str(bar.day),
             url=None,
@@ -373,12 +488,13 @@ VALUES(:id,'synthetic-market',:subject,1,'v1',:at,:at,:first,:last,:subject,'syn
             schema_version="3.0",
             evidence_id=ref,
             document_key=subject,
-            document_version="synthetic-market.v1",
+            document_version=version,
             section_path=[subject, str(bar.day)],
             as_of=lease.session.as_of,
             redacted=False,
             revision_chain=[],
-            excerpt=f"合成 OHLCV {bar.open} {bar.high} {bar.low} {bar.close} {bar.volume}",
+            excerpt=("合成 " if synthetic else "")
+            + f"OHLCV {bar.open} {bar.high} {bar.low} {bar.close} {bar.volume}",
         )
         items.append(
             dict(cid=key(ref), day=bar.day.toordinal(), eid=ref, loc=item.model_dump(mode="json"))
@@ -426,14 +542,16 @@ async def save(db: AsyncConnection, lease: Lease, report: v.ReportVersionV3, pag
         coord = p.view, window, ref
         payload = p.model_dump_json(exclude={"has_more", "next_cursor"})
         size = len(payload.encode())
-        if size > 1047000:
+        if size >= 1_000_000:
             raise ApplicationError(ErrorCode.PAYLOAD_TOO_LARGE, "Analysis page exceeds limit")
         plugins = []
         if p.series or p.market:
             plugins.append("calc-visualization")
         if any(src.kind == "governed_web" for src in p.sources):
             plugins.append("governed-web")
-        if any(src.source_id == "synthetic-market" for src in p.sources):
+        if any(
+            src.source_id == "synthetic-market" or src.kind == "market_data" for src in p.sources
+        ):
             plugins.append("financials-market")
         rights = dict(cursor_key=secret, plugins=plugins)
         if any(src.kind == "official_filing" for src in p.sources):

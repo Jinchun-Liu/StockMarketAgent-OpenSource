@@ -28,6 +28,27 @@ from stock_assistant.platform.sources.sec_edgar import (
 )
 
 
+async def _visible_chunks(
+    db: AsyncConnection, subjects: list[str], at: datetime, rights: str
+) -> dict[str, list[str]]:
+    if not subjects:
+        return {}
+    data = await rows(
+        db,
+        """
+        SELECT c.location_json->>'subject_ref' AS subject,
+               jsonb_agg(c.chunk_id ORDER BY c.chunk_id) AS refs
+        FROM v3_canonical_disclosure_chunks c JOIN v3_canonical_disclosures d USING(disclosure_id)
+        WHERE d.source_id='sec-edgar' AND d.rights_ref=:rights AND d.disclosed_at<=:at
+        AND d.known_at<=:at AND c.location_json->>'subject_ref'=ANY(CAST(:subjects AS text[]))
+        GROUP BY 1""",
+        subjects=subjects,
+        at=at,
+        rights=rights,
+    )
+    return {row["subject"]: row["refs"] for row in data}
+
+
 async def start_finance(
     db: AsyncConnection,
     call: v.ResearchCallV3[Any],
@@ -47,23 +68,41 @@ async def start_finance(
     )
     if not allowed or "filings-disclosures" not in call.principal.permissions.enabled_plugin_ids:
         subjects = []
-    web = live and permitted("live_astra", body, call.principal.permissions) and bool(rights_ref())
+    fixed = not root or body.as_of is not None
+    web = (
+        not fixed
+        and live
+        and permitted("live_astra", body, call.principal.permissions)
+        and bool(rights_ref())
+    )
+    policy = SecPolicy()
+    cached = (
+        await _visible_chunks(db, subjects, at, policy.digest) if fixed and policy.enabled else {}
+    )
+    missing = [s for s in subjects if s not in cached]
     collecting = bool(
-        root
-        and not body.as_of
-        and (web or (subjects and os.getenv("SEC_EDGAR_USER_AGENT", "").strip()))
+        web or (policy.enabled and missing and os.getenv("SEC_EDGAR_USER_AGENT", "").strip())
     )
     await write(
         db,
         """INSERT INTO v3_finance_runs(owner_actor_id,session_id,phase,requested_at,
         frozen_at,lab_binding_id,source_plan_json,acquired_refs_json,draft_revision,search_calls)
-        VALUES(:o,:s,:phase,now(),:at,:b,CAST(:j AS jsonb),'[]','3.1',0)""",
+        VALUES(:o,:s,:phase,now(),:at,:b,CAST(:j AS jsonb),CAST(:refs AS jsonb),'3.1',0)""",
+        refs=json.dumps([ref for group in cached.values() for ref in group]),
         o=owner,
         s=sid,
         phase="collecting" if collecting else "frozen",
         at=None if collecting else at,
         b=call.lab_binding_id,
-        j=json.dumps({"sec": subjects, "web": web, "lab": bool(call.lab_binding_id)}),
+        j=json.dumps(
+            {
+                "sec": subjects,
+                "web": web,
+                "lab": bool(call.lab_binding_id),
+                "fixed": fixed,
+                "missing": missing,
+            }
+        ),
     )
 
 
@@ -132,7 +171,9 @@ async def sealed(db: AsyncConnection, owner: str, sid: UUID, at: datetime) -> li
         rights=SecPolicy().digest,
     )
     return [
-        f for f in FACTS.validate_python([r["location_json"] for r in data]) if f.known_at <= at
+        f
+        for f in FACTS.validate_python([r["location_json"] for r in data])
+        if max(f.known_at, f.disclosed_at or f.known_at) <= at and f.end <= at.date()
     ]
 
 
@@ -155,36 +196,77 @@ async def freeze(
     if not runs:
         return lease, [], [], []
     plan = runs[0]["source_plan_json"]
-    if not plan["sec"] and not plan.get("web"):
+    added = [
+        s.ref
+        for s in session.request.subjects
+        if s.ref.startswith(("XNAS:", "XNYS:")) and s.ref not in plan["sec"]
+    ]
+    if (
+        not session.latest_report_version
+        or session.request.source_policy == "attachments_only"
+        or (
+            session.request.source_policy == "custom"
+            and not {"sec-edgar", "filings-disclosures"}.intersection(
+                session.request.allowed_sources
+            )
+        )
+    ):
+        added = []
+    if not added and not plan["sec"] and not plan.get("web"):
         return lease, [], [], []
     run = runs[0]
     grants = await session_access(engine, lease.principal, sid)
     client = SecEdgar(engine)
     sec_allowed = "filings-disclosures" in grants.enabled_plugin_ids and client.descriptor.enabled
-    subjects = plan["sec"]
+    subjects = [*plan["sec"], *added]
+    fixed = bool(added) or plan.get("fixed", session.request.as_of is not None)
+    cutoff = session.as_of if fixed else utc_now()
     gaps: list[str] = []
     web: list[Citation] = []
-    rights = rights_ref() if plan.get("web") else ""
+    rights = (
+        rights_ref()
+        if plan.get("web") and not plan.get("fixed") and not session.request.as_of
+        else ""
+    )
     facts: list[Fact] = []
-    if run["phase"] == "collecting":
+    if run["phase"] == "collecting" or added:
+        missing = plan.get("missing", subjects)
+        if added:
+            # Only append the newly confirmed peers. Keep the original evidence set immutable.
+            async with engine.connect() as db:
+                cached = await _visible_chunks(db, added, cutoff, client.rights)
+            missing = [s for s in added if s not in cached]
         if (
-            subjects
+            missing
             and sec_allowed
             and seconds > 0
             and os.getenv("SEC_EDGAR_USER_AGENT", "").strip()
         ):
             try:
                 async with asyncio.timeout(min(35, seconds)):
-                    extra = await client.directory(utc_now())
-                    for subject in subjects:
-                        issuer = resolve_issuer(subject, utc_now(), extra)
+                    extra = await client.directory(cutoff)
+                    for subject in missing:
+                        issuer = resolve_issuer(subject, cutoff, extra)
                         if issuer:
-                            facts.extend(await client.collect(issuer))
+                            acquired = await client.collect(issuer)
+                            facts.extend(
+                                f
+                                for f in acquired
+                                if f.subject_ref == subject
+                                and (
+                                    not fixed
+                                    or (
+                                        max(f.known_at, f.disclosed_at or f.known_at) <= cutoff
+                                        and f.end <= cutoff.date()
+                                    )
+                                )
+                            )
             except (ValueError, KeyError, TypeError, httpx.HTTPError, TimeoutError):
                 # Keep completed issuers. Missing subjects get explicit gaps below.
                 pass
         if (
-            rights
+            not fixed
+            and rights
             and search
             and not run["search_calls"]
             and permitted(session.model_mode, session.request, grants)
@@ -223,30 +305,57 @@ async def freeze(
                     call=item.call,
                     n=item.number,
                 )
-            frozen = await one(
-                db,
-                """UPDATE v3_finance_runs SET phase='frozen',frozen_at=clock_timestamp(),
-                acquired_refs_json=CAST(:refs AS jsonb) WHERE owner_actor_id=:o AND session_id=:s
-                AND phase='collecting' AND NOT EXISTS (SELECT 1 FROM v3_report_versions WHERE
-                session_id=:s)
-                RETURNING frozen_at""",
-                o=owner,
-                s=sid,
-                refs=json.dumps([str(f.chunk_id) for f in facts]),
-            )
-            at = frozen["frozen_at"]
-            await write(
-                db,
-                "UPDATE v3_research_sessions SET as_of=:at "
-                "WHERE owner_actor_id=:o AND session_id=:s",
-                o=owner,
-                s=sid,
-                at=at,
-            )
+            sec_allowed = sec_allowed and "filings-disclosures" in grants.enabled_plugin_ids
+            if not sec_allowed:
+                facts = []
             if facts:
                 await write(db, "SELECT pg_advisory_xact_lock(hashtextextended('sec-canonical',0))")
                 await _store(db, facts, client.rights)
-            lease = replace(lease, session=session.model_copy(update={"as_of": at}))
+            refs = [str(f.chunk_id) for f in facts]
+            if fixed:
+                visible = (
+                    await _visible_chunks(db, added or subjects, cutoff, client.rights)
+                    if sec_allowed
+                    else {}
+                )
+                refs = [ref for group in visible.values() for ref in group]
+            if added:
+                plan["sec"] = subjects
+                await write(
+                    db,
+                    """UPDATE v3_finance_runs SET source_plan_json=CAST(:plan AS jsonb),
+                    acquired_refs_json=acquired_refs_json || CAST(:refs AS jsonb)
+                    WHERE owner_actor_id=:o AND session_id=:s AND phase='frozen'""",
+                    o=owner,
+                    s=sid,
+                    plan=json.dumps(plan),
+                    refs=json.dumps(refs),
+                )
+            else:
+                frozen = await one(
+                    db,
+                    """UPDATE v3_finance_runs SET phase='frozen',
+                    frozen_at=COALESCE(CAST(:fixed_at AS timestamptz),clock_timestamp()),
+                    acquired_refs_json=CAST(:refs AS jsonb)
+                    WHERE owner_actor_id=:o AND session_id=:s
+                    AND phase='collecting' AND NOT EXISTS (SELECT 1 FROM v3_report_versions WHERE
+                    session_id=:s)
+                    RETURNING frozen_at""",
+                    o=owner,
+                    s=sid,
+                    fixed_at=cutoff if fixed else None,
+                    refs=json.dumps(refs),
+                )
+                at = frozen["frozen_at"]
+                await write(
+                    db,
+                    "UPDATE v3_research_sessions SET as_of=:at "
+                    "WHERE owner_actor_id=:o AND session_id=:s",
+                    o=owner,
+                    s=sid,
+                    at=at,
+                )
+                lease = replace(lease, session=session.model_copy(update={"as_of": at}))
     async with engine.connect() as db:
         at = lease.session.as_of
         facts = await sealed(db, owner, sid, at) if sec_allowed else []

@@ -111,7 +111,7 @@ def _candle(
         known_at=max(d.known_at for d in days),
         calculation_id=identifier,
         evidence_ids=evidence,
-        event_ids=events,
+        event_ids=events[:16],
         incomplete=incomplete,
     )
     operands = [_operand(subject, d, name, currency) for d in days for name in _COLUMNS]
@@ -149,7 +149,7 @@ def _timeline(
         if i < len(daily) and known <= as_of:
             event_map[daily[i].day].append(evidence_id)
     daily = [
-        b.model_copy(update={"event_ids": list(dict.fromkeys(b.event_ids + event_map[b.day]))})
+        b.model_copy(update={"event_ids": list(dict.fromkeys(b.event_ids + event_map[b.day]))[:16]})
         for b in daily
     ]
     if window == WindowV3.DAY:

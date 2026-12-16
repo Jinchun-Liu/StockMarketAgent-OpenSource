@@ -858,7 +858,7 @@ class Runtime:
         if op == "ratio" and nums[1] <= 0:
             self.gaps.append("净利润非正, 仅报告绝对额, 暂缓比率解读。")
             return
-        unit = {"ratio": "%", "percentage_point_change": "百分点"}.get(op, "百万元")
+        unit = {"ratio": "%", "percentage_point_change": "百分点"}.get(op, self.units[refs[0]])
         names = [f"x{i}" for i in range(len(nums))]
         expr = "x0/x1*100" if op == "ratio" else "+".join(names) if op == "sum" else "x0-x1"
         exact = tools.calc_financial_metric(expr, dict(zip(names, nums, strict=True)))

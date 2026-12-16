@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_evidence import resolve_leaves
@@ -18,13 +18,21 @@ _TITLES = {
     "catalysts": "催化因素与跟踪条件",
     "open": "证据缺口与待验证假设",
 }
+_DISCLAIMER = re.compile(
+    r"不构成(?:任何)?(?:买入|卖出)(?:或卖出)?建议|不设(?:定)?目标价|\bsell-(?:through|side)\b", re.I
+)
 _BANNED = re.compile(
-    r"买入|卖出|加仓|减仓|建仓|清仓|满仓|抄底|目标价|稳赚|保本|保证收益|必涨|翻倍收益|强烈推荐|(?:建议|立即|现在)(?:购买|买进|卖掉|做多|做空)|\b(?:buy|sell|targetprice|guaranteedreturns?)\b",
+    r"买入|卖出|加仓|减仓|建仓|清仓|满仓|抄底|目标价|稳赚|保本|保证收益|必涨|翻倍收益|强烈推荐"
+    r"|(?:建议|立即|现在)(?:购买|买进|卖掉|做多|做空)|(?<![a-z])(?:buy|sell|target\s*price|guaranteed\s*returns?)(?![a-z])",
     re.I,
 )
 _PERIOD = re.compile(
-    r"(?<![\d.$])(?:10-[KQ]|Q[1-4]|FY(?:19|20)\d\d|(?:19|20)\d\d"
-    r"(?:[-/]\d{2}[-/]\d{2}|Q[1-4]|(?=年|财年|年度|季报|[ /-]*Q[1-4]|年报|财报)))"
+    r"(?<![\d.$])(?:(?:\d{4}\s*年\s*)?\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"
+    r"|(?:前|近|过去|未来|连续)\s*\d+\s*个?(?:月|季度|财季|年|财年|交易日)"
+    r"|第\s*[1-4一二三四]\s*季(?:度)?|(?:10-[KQ]|8-K)|FY\s*\d{2,4}|[1-4]Q\s*\d{2,4}|Q[1-4]"
+    r"|Item\s*\d+[A-Za-z]?|Top\s*\d+|(?<![a-z0-9])(?!(?:USD|CNY|RMB|EUR|HKD|FCF)\d)"
+    r"[a-z]{1,6}-?\d{2,4}[a-z0-9-]*(?![a-z0-9])"
+    r"|(?:19|20)\d\d(?:[-/]\d{2}[-/]\d{2}|Q[1-4]|(?=年|财年|年度|季报|[ /-]*Q[1-4]|年报|财报)))"
     r"(?![\d.]|\s*(?:%|百万|万|亿|元|美元|倍|个?百分点|USD|million|billion))"
     r"|(?:^|\n)\s*\d{1,2}[、)]",
     re.I,
@@ -49,13 +57,13 @@ def _normalize(text: str) -> str:
 
 
 def _safe(text: str) -> bool:
-    normalized = _normalize(text)
+    normalized = _DISCLAIMER.sub(" ", _normalize(text))
     compact = re.sub(r"[\W_]+", "", normalized)
     return bool(text.strip()) and not (
         _BANNED.search(compact)
         or _BANNED.search(normalized)
         or re.search(
-            r"https?://|(?:web|sec|bar|mat|ratio):|[零〇一二两三四五六七八九十][零〇一二两三四五六七八九十百千万亿点]*(?:元|美元|倍|个百分点|万|亿)|百分之|千分之|[0-9][eE][+-]?\d",
+            r"https?://|(?:web|sec|bar|mat|ratio):|[零〇一二两三四五六七八九十][零〇一二两三四五六七八九十百千万亿点]*(?:元(?!器件)|美元|个百分点|万|亿)|百分之|千分之|[0-9][eE][+-]?\d",
             normalized,
         )
     )
@@ -93,7 +101,10 @@ def _matches(amount: Decimal, unit: str, actual: Decimal, source: str) -> bool:
         actual /= scale
     if amount.is_zero() and not actual.is_zero():
         return False
-    return actual.quantize(amount, rounding=ROUND_HALF_UP) == amount
+    return any(
+        actual.quantize(amount, rounding=mode) == amount
+        for mode in (ROUND_HALF_UP, ROUND_HALF_EVEN)
+    )
 
 
 def _verify(
@@ -128,7 +139,7 @@ def _verify(
     numbers: list[Decimal] = []
     for text in texts:
         for amount, unit in _tokens(text):
-            if web or not any(_matches(amount, unit, n, u) for n, u in values):
+            if not any(_matches(amount, unit, n, u) for n, u in values):
                 return None
             if amount not in numbers:
                 numbers.append(amount)
@@ -156,6 +167,26 @@ def _verify(
     return block, block.model_copy(update={"text": item.professional_text})
 
 
+def _supported_thesis(r: Runtime, text: str) -> bool:
+    values = [(value, r.units[k]) for k, value in r.values.items() if k in r.units]
+    try:
+        with localcontext() as ctx:
+            ctx.prec = 64
+            for trace in r.traces.values():
+                if trace.result is not None:
+                    values.append((trace.result, trace.unit))
+                elif trace.numerator is not None and trace.denominator:
+                    values.append(
+                        (Decimal(trace.numerator) / Decimal(trace.denominator), trace.unit)
+                    )
+            return all(
+                any(_matches(amount, unit, n, u) for n, u in values)
+                for amount, unit in _tokens(text)
+            )
+    except (InvalidOperation, ValueError):
+        return False
+
+
 class LiveReport:
     def __init__(self, r: Runtime, draft: ReportDraft | None) -> None:
         self.groups: dict[str, list[tuple[v.ReportClaimItemV3, v.ReportClaimItemV3]]] = {}
@@ -164,10 +195,10 @@ class LiveReport:
         if not draft or r.narrow_focus:
             return
 
-        def prose(text: str) -> bool:
+        def prose(text: str, *, verify: bool = False) -> bool:
             if not text:
                 return False
-            if not _safe(text) or _tokens(text):
+            if not _safe(text) or (verify and not _supported_thesis(r, text)):
                 r.gaps.append(FALLBACK)
                 return False
             return True
@@ -183,9 +214,7 @@ class LiveReport:
                     self.groups.setdefault(item.section, []).append(pair)
                 else:
                     r.gaps.append(FALLBACK)
-        if any(b.evidence_ids for pairs in self.groups.values() for b, _ in pairs) and prose(
-            draft.core_thesis
-        ):
+        if r.evidence and prose(draft.core_thesis, verify=True):
             self.thesis = draft.core_thesis
         if r.evidence and prose(draft.headline):
             self.headline = draft.headline
@@ -231,7 +260,12 @@ def finance_keys(r: Runtime) -> list[str]:
     ):
         if metric == "gross_margin":
             ratio = next(
-                (k for k in r.traces if r.labels.get(k) == r.subjects[0] + " 毛利率"), None
+                (
+                    row["calculation_id"]
+                    for row in r.finance_context
+                    if row.get("label") == r.subjects[0] + " 毛利率"
+                ),
+                None,
             )
             if ratio:
                 keys.append(ratio)
@@ -266,7 +300,21 @@ def dimensions(r: Runtime) -> list[v.QualityDimensionScoreV3]:
         for x in r.finance_context
         if x["kind"] == "calculation" and x["label"].startswith(r.subjects[0] + " ")
     ]
-    margins = [Decimal(x["value"]) for x in rows if x["label"].endswith("毛利率")]
+    changes: dict[str, dict[str, Decimal]] = {}
+    for row in rows:
+        changes.setdefault(row["period"], {})[row.get("metric_id", "")] = Decimal(row["value"])
+    growth = next(
+        (
+            min(x["revenue_yoy"], x["net_income_yoy"])
+            for x in changes.values()
+            if "revenue_yoy" in x and "net_income_yoy" in x
+        ),
+        None,
+    )
+    stability = next(
+        (abs(x["gross_margin_delta_pp"]) for x in changes.values() if "gross_margin_delta_pp" in x),
+        None,
+    )
     conversion = next(
         (Decimal(x["value"]) for x in rows if x["label"].endswith("盈利现金转化率")), None
     )
@@ -280,11 +328,15 @@ def dimensions(r: Runtime) -> list[v.QualityDimensionScoreV3]:
         )
 
     return [
-        dimension("营收与盈利增长质量", None, "未核准同比基期与报告期的可比性。"),
         dimension(
-            "毛利率稳定性(相邻披露绝对差\uff0c百分点)",
-            abs(margins[0] - margins[1]) if len(margins) > 1 else None,
-            "缺少两期毛利和正营收。",
+            "营收与盈利增长质量(营收与净利润同比增速较低值,%)",
+            growth,
+            "缺少同口径营收或净利润正基期。",
+        ),
+        dimension(
+            "毛利率稳定性(同比绝对差,百分点)",
+            stability,
+            "缺少同口径两期毛利和正营收。",
         ),
         dimension("盈利现金转化率(%)", conversion, "缺少同期间经营现金流或正净利润。"),
         dimension("估值数据完备度", None, "缺少截点股价和同口径股本。"),
