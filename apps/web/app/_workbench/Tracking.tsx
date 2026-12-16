@@ -1,6 +1,7 @@
 import { randomId } from "@/lib/random-id";
 import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, Dialog, message, Pending, stamp, useResource, type Schema, type Session, type SyntheticReplay } from "./shared";
+import { Calibration } from "./Calibration";
 import { CalibrationChart } from "./Charts";
 
 type Report = Schema["ReportVersionV3"];
@@ -9,6 +10,7 @@ type Card = Schema["HypothesisCardV3"];
 type Review = Schema["HypothesisReviewRecordV3"];
 type Trigger = Schema["HypothesisReviewTriggerRequestV3"];
 type Selection = { title: string; ref: Schema["SelectionRefV3"] | undefined };
+
 const views = { pending: "待核验", needs_supplement: "需要补充", verified: "已核验", stopped: "已停止" };
 const rulings = {
   satisfied: "满足",
@@ -400,11 +402,13 @@ export function Tracking() {
             {data.next_cursor && <button onClick={() => setCursor(data.next_cursor!)}>下一页</button>}
           </div>
           <h2>概率校准</h2>
+          <Calibration view={view}>
           <small>
             {views[view]} · 当前页共 {data.items.length} 项判断，以下校准图仅统计本页。
             当前状态全部页面的 Brier 误差均值为 {data.grouped_brier_error ?? "未评分"}。
           </small>
           <CalibrationChart items={data.items} />
+          </Calibration>
         </>
       )}
     </section>

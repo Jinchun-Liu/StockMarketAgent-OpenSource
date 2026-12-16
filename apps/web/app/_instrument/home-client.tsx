@@ -145,7 +145,7 @@ export function HomeClient() {
       {state === "anonymous" && (
         <section className="login-panel">
           <h2>使用用户名和密码登录</h2>
-          <p>登录密码由 AWS Cognito 校验，StockMarketAgent 后端不接收或保存密码，也不保存邮箱。</p>
+          <p>登录密码由 AWS Cognito 校验，财经Agent 后端不接收或保存密码，也不保存邮箱。</p>
           <button className="button-primary" type="button" onClick={() => void signIn("/")}>用户名和密码登录</button>
         </section>
       )}

@@ -1,0 +1,72 @@
+.grid, .stats {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  min-width: 0;
+}
+.panel {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: clamp(10px, 1.4vw, 20px);
+  overflow-wrap: anywhere;
+}
+.panel figcaption {
+  font-weight: 650;
+  font-size: 17px;
+  margin-bottom: 10px;
+}
+.panel :is(button, select, summary, a) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.panel summary {
+  padding-block: 10px;
+  color: var(--blue);
+}
+.panel a { display: inline-flex; align-items: center; }
+.stats {
+  margin-block: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+}
+.stats button { text-align: left; }
+.stats strong { display: block; }
+.scroll {
+  max-height: 390px;
+  overflow: auto;
+}
+.scroll table {
+  border-collapse: collapse;
+  min-width: 100%;
+  white-space: nowrap;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.scroll :is(th,td) {
+  border-block-end: 1px solid var(--line);
+  padding: 5px 8px;
+  text-align: left;
+}
+.scroll thead { position: sticky; top: 0; background: var(--paper); }
+.scroll td:last-child { text-align: right; }
+.graph, .spark, .market {
+  height: 292px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.spark { height: 48px; }
+.market { height: 400px; }
+.ticker {
+  font: 14px/1.7 "IBM Plex Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  min-height: 48px;
+  margin-block: 8px;
+}
+.tools { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+@media print {
+  .scroll { overflow: visible; max-height:none; }
+  .scroll table { white-space:normal; }
+}

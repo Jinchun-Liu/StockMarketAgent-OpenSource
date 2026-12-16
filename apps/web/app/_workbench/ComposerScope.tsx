@@ -66,9 +66,9 @@ export function ComposerScope({ bootstrap, options, change, methods, cutoff, set
         </select>
       </label>
       {policy === "custom" && <div className="row">
-        {Object.entries({ "filings-disclosures": "补查行业公告", "material-reader": "已给资料", "governed-web": "受控网页", "financials-market": "财务与行情" }).map(([id, name]) => {
+        {Object.entries({ "sec-edgar": "SEC 财报", "filings-disclosures": "补查行业公告", "material-reader": "已给资料", "governed-web": "受控网页", "financials-market": "财务与行情" }).map(([id, name]) => {
           const blocked = (id === "governed-web" && !bootstrap.permissions.allow_governed_web) ||
-            !bootstrap.permissions.enabled_plugin_ids.some(item => item === id);
+            !bootstrap.permissions.enabled_plugin_ids.some(item => item === (id === "sec-edgar" ? "filings-disclosures" : id));
           return <label key={id}><input type="checkbox" checked={allowed.includes(id)} disabled={blocked && !allowed.includes(id)}
             onChange={e => change({ allowed_sources: e.target.checked ? [...allowed, id] : allowed.filter(source => source !== id) })} />
             {name}{blocked ? "（未授权）" : ""}</label>;

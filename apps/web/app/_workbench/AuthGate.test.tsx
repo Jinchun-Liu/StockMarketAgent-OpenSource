@@ -97,7 +97,7 @@ it("binds on HTTP, restores the session, and reuses only the device id across lo
   localStorage.setItem("sma:v3:theme", "dark");
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows NT 10.0 Chrome/124");
   const view = render(<Workbench />);
-  await screen.findByText("StockMarketAgent 研究工作台");
+  await screen.findByText("财经Agent 研究工作台");
   expect(calls("/workbench-bootstrap")).toHaveLength(0);
   const password = screen.getByLabelText("访问密钥");
   expect(password).toHaveAttribute("type", "password");

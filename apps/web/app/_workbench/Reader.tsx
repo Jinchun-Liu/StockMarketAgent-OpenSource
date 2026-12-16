@@ -6,6 +6,7 @@ import { api, Dialog, type Schema } from "./shared";
 import { changeBinding, summarySelection, type Selection } from "./ReaderBindings";
 import { Chart } from "./Charts";
 import { cutoff, EvidenceDrawer, type EvidenceTarget, type ReadingAnchor } from "./ReaderEvidence";
+import { useFinance } from "./FinanceContext";
 import { CompareDialog, ExportDialog } from "./ReaderTools";
 import { financialValue, Methods, Scores } from "./ReaderValues";
 import "./Reader.css";
@@ -24,7 +25,7 @@ type Props = {
   onTrack: (proposition: string, selectionRef?: SelectionRef) => void;
 };
 
-const claims = { fact: "事实", calculation: "计算", inference: "推断", hypothesis: "待验判断", unknown: "未知项" };
+const claims = { fact: "事实", calculation: "精确复算", inference: "推断 · 有据推演", hypothesis: "待核验假设", unknown: "信息缺口" };
 const directions = { up: "上升", down: "下降", flat: "持平", unknown: "方向未知" };
 const completeness = { full: "完整", partial: "部分可用", insufficient_evidence: "资料不足" };
 const authenticity = { synthetic_demo: "合成示例", dev_only_unverified: "DEV_ONLY", licensed_real: "正式授权" };
@@ -39,6 +40,7 @@ export function Reader(props: Props) {
 }
 
 function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack }: Props) {
+  const finance = useFinance();
   const base = `/research-sessions/${encodeURIComponent(report.session_id)}`;
   const summary = report.summary_30s;
   const [professional, setProfessional] = useState(initialStyle === "professional");
@@ -204,8 +206,17 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
                 if (window.getSelection()?.toString().trim()) select(item);
                 else inspect(item, e.currentTarget);
               }}>{claim.text}</button>
-              {claim.evidence_ids?.map((id) => <button key={id} className="rr-cite"
-                aria-label={`核查引用 ${id}`} onClick={(e) => inspect(item, e.currentTarget, id)}>[{id}]</button>)}
+              {claim.evidence_ids?.map((id) => {
+                const source = finance?.sources.find(s => s.evidence_id === id);
+                const form = source && /\b10-[KQ](?:\/A)?\b/i.exec(source.title + " " + source.locator)?.[0];
+                const label = source?.kind === "official_filing" ? `SEC ${form ?? "申报"}` :
+                  source?.kind === "governed_web" ? "Web" : source?.title;
+                return <button key={id} className="rr-cite" title={source?.title}
+                  aria-label={`核查引用 ${label ? label + " · " : ""}${id}`}
+                  onClick={(e) => source && finance ? finance.openSource(id) : inspect(item, e.currentTarget, id)}>
+                  [{label ?? id}]
+                </button>;
+              })}
             </p>
             {claim.alternative_explanation && <p className="rr-meta">另一种解释 · {claim.alternative_explanation}</p>}
           </div>;
@@ -244,7 +255,7 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
           <button type="button" disabled={busy} aria-pressed={mode === "grounded_qa"} onClick={() => setMode("grounded_qa")}>依据当前报告回答</button>
           {!historical && <button type="button" disabled={busy} aria-pressed={mode === "continue_investigation"} onClick={() => setMode("continue_investigation")}>继续调查</button>}
         </div>
-        <p className="rr-meta">{mode === "grounded_qa" ? "仅使用本版报告的证据，不调用外部工具。" : "沿用现有来源限制，确认范围与费用后再调查。"}</p>
+        <p className="rr-meta">{mode === "grounded_qa" ? "仅使用本版报告的证据，不调用外部工具。" : "先预览新增范围与费用。扩大来源将发起派生研究，保留原报告。"}</p>
         {mode === "continue_investigation" && report.scope !== "attachments_only" &&
           <label>补充来源（可选）
             <input disabled={busy} value={sources} placeholder="填写已授权来源标识，用逗号分隔"
@@ -267,7 +278,7 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
       {error && !preview && <p role="alert">{error}</p>}
       {last?.request.quick_action && last.request.selection_ref === selection.ref && <p role="status">{last.result.answer}</p>}
     </aside>}
-    {target && <EvidenceDrawer base={base} target={target} onClose={() => setTarget(undefined)} />}
+    {target && <EvidenceDrawer base={base} version={report.version} target={target} onClose={() => setTarget(undefined)} />}
     {tool === "compare" && <CompareDialog {...tools} parent={parent} report={report} />}
     {tool === "export" && <ExportDialog {...tools} />}
     {preview && <Dialog title="确认继续调查" onClose={() => { if (!busy) setPreview(undefined); }}>

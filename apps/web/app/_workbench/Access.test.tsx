@@ -91,9 +91,10 @@ function backend() {
       });
     if (url === base + "parent/questions")
       return reply({ answer: "仅依据第二版回答", evidence_ids: [], suggested_investigation: "补查最新年报" });
+    if (url.includes("/analyses?")) return new Response(null, { status: 404 });
     if (url.includes("/results/"))
       return state.denied ? new Response(null, { status: state.denied }) : reply(report);
-    if (url.endsWith("/evidence/e1"))
+    if (url.endsWith("/evidence/e1?version=3"))
       return state.documentDenied
         ? new Response(null, { status: state.documentDenied })
         : reply({ ...evidence, redacted: state.redacted, redaction_reason: "授权已收回" });
@@ -130,9 +131,10 @@ it("navigates to the frozen parent report version, even if the parent has advanc
   fireEvent.click(await screen.findByRole("button", { name: "查看原研究 v2" }));
   await screen.findByText("冻结的原研究");
   expect(location.hash).toBe("#study/parent/v/2");
-  expect(fetcher.mock.calls.map(([url]) => url).filter((url) => url.includes("parent/results"))).toEqual([
+  await waitFor(() => expect(fetcher.mock.calls.map(([url]) => url).filter((url) => url.includes("parent/results"))).toEqual([
     base + "parent/results/2",
-  ]);
+    base + "parent/results/2/analyses?view=memo",
+  ]));
 });
 
 it("P1-13 isolates a pinned v2 from live v7 until the researcher opens the latest session", async () => {

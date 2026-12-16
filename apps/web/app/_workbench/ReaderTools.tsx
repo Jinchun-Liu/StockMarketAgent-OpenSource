@@ -48,7 +48,7 @@ function ExportPreview({ base, version, kind }: Omit<ToolProps, "onClose"> & { k
       if (controller.signal.aborted) return;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = `研究报告-v${version}-${kind}.pdf`;
+      link.download = `财经Agent-研究报告-v${version}-${kind}.pdf`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
     } catch (e) {

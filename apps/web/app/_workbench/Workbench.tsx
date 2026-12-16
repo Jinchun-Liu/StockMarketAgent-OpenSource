@@ -11,9 +11,14 @@ import { Tracking } from "./Tracking";
 import { Workspace } from "./Workspace";
 import { Settings } from "./Settings";
 import { api, ApiError, invalidate, message, Pending, useResource, type Bootstrap, type Session } from "./shared";
+import { Terminal, peerQuestion, type Destination } from "./Terminal";
+import { Dashboard } from "./Dashboard";
+import { Lab } from "./Lab";
+import type { View } from "./financeTypes";
 import "./workbench.css";
+import "./ui/utilities.css";
+import "./terminal.css";
 
-const pages = { new: "新研究", history: "历史", tracking: "跟踪与复盘", settings: "设置与工具" };
 function clearDrafts() {
   invalidate();
   purgeDrafts(true);
@@ -21,6 +26,8 @@ function clearDrafts() {
 
 export function Workbench() {
   const [page, setPage] = useState("new");
+  const [view, setView] = useState<View>("memo");
+  const [seed, setSeed] = useState("");
   const [dark, setDark] = useState(false);
   const [phase, setPhase] = useState<"ready" | "signedOut" | "switching" | "loggingOut">("ready");
   const [error, setError] = useState("");
@@ -35,6 +42,8 @@ export function Workbench() {
     clearDrafts();
     setCopy(undefined);
     setError("");
+    setView("memo");
+    setSeed("");
     setPage("new");
     window.history.replaceState(null, "", "#new");
     setPhase(next);
@@ -62,7 +71,10 @@ export function Workbench() {
       const next = location.hash.slice(1) || "new";
       if (event && next === "new") refresh();
       setPage(next);
-      if (next !== "new") setCopy(undefined);
+      if (next !== "new") {
+        setCopy(undefined);
+        setSeed("");
+      } else setView("memo");
     }
     purgeDrafts(false);
     const stopExpiry = watchExpiry(() => reset("signedOut"));
@@ -94,7 +106,7 @@ export function Workbench() {
   function open(id: string, version?: number) {
     const next = "study/" + encodeURIComponent(id) + (version ? "/v/" + version : "");
     if (page === next) reload();
-    else location.hash = next;
+    else window.location.assign("#" + next);
   }
   function identityChanged(next: "ready" | "signedOut") {
     reset(next);
@@ -122,7 +134,25 @@ export function Workbench() {
   }
   const data = bootstrap.data;
   const study = /^study\/([a-zA-Z0-9_-]+)(?:\/v\/([1-9]\d*))?$/.exec(page);
-  const active = study ? "history" : page;
+  function ask(question: string) {
+    setCopy(undefined);
+    setSeed(question);
+    setView("memo");
+    window.location.assign("#new");
+  }
+  function navigate(destination: Destination) {
+    if (destination === "tracking") {
+      window.location.assign("#tracking");
+      return;
+    }
+    setView(destination);
+    if (!study) window.location.assign(destination === "memo" ? "#new" : destination === "lab" ? "#lab" : "#history");
+  }
+  function bound(id: string, target: "market" | "lab") {
+    setView(target);
+    open(id);
+  }
+  const active = study || page === "history" ? view : page === "new" ? "memo" : page;
   return (
     <div className="wb" data-theme={dark ? "dark" : "light"}>
       <a
@@ -135,51 +165,12 @@ export function Workbench() {
       >
         跳到主要内容
       </a>
-      <header className="wb-header">
-        <a className="wb-brand" href="#new" aria-label="StockMarketAgent 新研究">
-          <svg width="31" height="32" viewBox="0 0 32 32" aria-hidden>
-            <path fill="currentColor" d="M2 5h28v5H8v4h16l6 6v7H2v-5h22v-3H8l-6-6z" />
-          </svg>
-          StockMarketAgent
-        </a>
-        {data && <nav aria-label="主要导航">
-          {Object.entries(pages).map(([id, label]) => (
-            <a key={id} aria-current={active === id ? "page" : undefined} href={"#" + id}>
-              {label}
-            </a>
-          ))}
-        </nav>}
-        <div className="row wb-account">
-          {data && <a href="#settings">{data.display_name}</a>}
-          <button
-            className="quiet"
-            aria-label={dark ? "浅色纸张模式" : "深色模式"}
-            onClick={() => {
-              localStorage.setItem("sma:v3:theme", dark ? "light" : "dark");
-              setDark(!dark);
-            }}
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              aria-hidden
-            >
-              {dark ? (
-                <>
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3" />
-                </>
-              ) : (
-                <path d="M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z" />
-              )}
-            </svg>
-          </button>
-        </div>
-      </header>
+      <Terminal data={signedOut || phase !== "ready" ? undefined : data} active={active} dark={dark} navigate={navigate} ask={ask}
+        logout={account?.auth_mode === "access_key" ? () => void changeIdentity() : undefined}
+        toggle={() => {
+          localStorage.setItem("sma:v3:theme", dark ? "light" : "dark");
+          setDark(!dark);
+        }}/>
       <main id="wb-main" tabIndex={-1} key={data?.actor_id}>
         {error && <p role="alert">{error}</p>}
         {data && bootstrap.error && <Pending resource={{ error: bootstrap.error, reload: refresh }} />}
@@ -198,16 +189,30 @@ export function Workbench() {
             frozenVersion={study[2] ? Number(study[2]) : undefined}
             onOpen={open}
             trackingLimit={data.budget.caps.tracking_limit}
+            dashboardWide={view !== "memo"}
+            renderReport={(report, reader, session) =>
+              <Dashboard key={[report.session_id, report.version, view].join("/")} report={report} view={view}
+                latest={session.latest_report_version ?? report.version} reader={reader} navigate={navigate}
+                ask={ask} onCreated={bound} onVersion={version => open(report.session_id, version)}/>}
+
           />
+        ) : page === "lab" ? (
+          <div className="wb-page"><Lab onCreated={bound} onPoint={() => undefined}/></div>
         ) : page === "history" ? (
+          <>
+          {view !== "memo" && <div className="fa-history">选择已发布的研究查看{({overview:"总览看板",fundamentals:"财务分析",market:"量价图表",peers:"同行估值",lab:"数据实验室"})[view]}
+            {view === "peers" && <button onClick={() => ask(peerQuestion)}>比较 NVDA、AMD 与 INTC</button>}
+            <a href="#new">发起新研究</a>
+          </div>}
           <History
             key={accessRevision}
             onOpen={open}
             onCopy={(request) => {
               setCopy(request);
-              location.hash = "new";
+              window.location.assign("#new");
             }}
           />
+          </>
         ) : page === "tracking" ? (
           <Tracking key={accessRevision} />
         ) : page === "settings" ? (
@@ -215,7 +220,7 @@ export function Workbench() {
             onLogout={() => changeIdentity()} refresh={reload} />
         ) : (
           <div className="wb-home">
-            <Composer
+            <Composer key={seed} seed={seed || undefined}
               bootstrap={data}
               initial={copy}
               onOpen={(id) => {

@@ -145,7 +145,7 @@ export function AdminKeysModal({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   }
-  return <Dialog title="密钥与设备管理" onClose={onClose}>
+  return <Dialog title="财经Agent · 密钥与设备管理" onClose={onClose}>
     <div className="stack wb-key-admin">
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">正在处理…</p>}
