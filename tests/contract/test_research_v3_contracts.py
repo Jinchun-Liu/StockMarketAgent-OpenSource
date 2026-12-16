@@ -24,6 +24,10 @@ NOW = "2026-10-29T07:00:00Z"
 PREFIX = "/api/v3"
 KEY = {"Idempotency-Key": "contract-replay"}
 ROUTES = (
+    "GET /auth/status 200 - AuthStatusV3",
+    "POST /auth/login 200 AuthLoginRequestV3 AuthStatusV3",
+    "POST /auth/logout 200 - AuthStatusV3",
+    "POST /auth/admin/keys 200 AdminKeyOperationRequestV3 AdminKeyOperationResultV3",
     "GET /workbench-bootstrap 200 - WorkbenchBootstrapV3",
     "GET /instruments/resolve 200 - InputResolutionResultV3",
     "GET /methods 200 - MethodCatalogV3",
@@ -88,7 +92,7 @@ def test_frozen_surface_matches_http_snapshot_and_runtime() -> None:
         if p.startswith(PREFIX + "/")
         for m in path
     }
-    assert len(actual) == len(ROUTES) == 43
+    assert len(actual) == len(ROUTES) == 47
     for row in ROUTES:
         method, path, status, body, result = row.split()
         assert (method, path) in actual

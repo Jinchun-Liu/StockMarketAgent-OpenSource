@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/random-id";
 import { useEffect, useRef, useState } from "react";
 import { api, Dialog, type Schema } from "./shared";
 import { changeBinding, summarySelection, type Selection } from "./ReaderBindings";
@@ -93,7 +94,7 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
     try {
       // A failed response can hide a successful, billable investigation.
       const body = JSON.stringify(request);
-      const key = pendingKeys.current.get(body) ?? crypto.randomUUID();
+      const key = pendingKeys.current.get(body) ?? randomId();
       pendingKeys.current.set(body, key);
       const result = await api<Answer>(base + "/questions", "POST", request, key);
       pendingKeys.current.delete(body);

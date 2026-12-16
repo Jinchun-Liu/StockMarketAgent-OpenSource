@@ -1,8 +1,35 @@
+from secrets import token_urlsafe
+
 import pytest
 from pydantic import SecretStr
 
 from stock_assistant.config.settings import Settings, get_settings
 from stock_assistant.contracts.ingestion import SourceRuntimeMode
+
+
+@pytest.mark.parametrize("admin,signing", [(None, 32), (16, None), (15, 32), (16, 31)])
+def test_access_key_mode_requires_strong_secrets(admin: int | None, signing: int | None) -> None:
+    with pytest.raises(ValueError, match=r"V3_(ADMIN_MASTER_KEY|AUTH_SIGNING_SECRET)"):
+        Settings(
+            _env_file=None,
+            v3_auth_mode="access_key",
+            v3_admin_master_key=SecretStr(token_urlsafe(24)[:admin]) if admin else None,
+            v3_auth_signing_secret=SecretStr(token_urlsafe(36)[:signing]) if signing else None,
+        )
+
+
+def test_production_access_keys_use_authorized_sources_by_default() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        v3_auth_mode="access_key",
+        v3_admin_master_key=SecretStr(token_urlsafe(24)),
+        v3_auth_signing_secret=SecretStr(token_urlsafe(36)),
+        database_url=SecretStr(f"postgresql+asyncpg://app:{token_urlsafe(32)}@postgres/app"),
+        minio_secret_key=SecretStr(token_urlsafe(32)),
+    )
+    settings.assert_safe_production()
+    assert settings.r1_runtime_mode is SourceRuntimeMode.AUTHORIZED
 
 
 def test_development_defaults_are_loadable() -> None:

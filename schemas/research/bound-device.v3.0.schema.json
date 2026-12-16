@@ -1,0 +1,45 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/bound-device.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bound_at": {
+      "format": "date-time",
+      "title": "Bound At",
+      "type": "string"
+    },
+    "device_name": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Device Name",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "last_seen_at": {
+      "format": "date-time",
+      "title": "Last Seen At",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "device_name",
+    "bound_at",
+    "last_seen_at",
+    "expires_at"
+  ],
+  "title": "BoundDeviceV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.BoundDeviceV3",
+  "x-schema-version": "3.0"
+}

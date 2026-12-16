@@ -76,6 +76,66 @@ class V3PersonaSummary(V3Contract):
     permissions: V3PermissionSet
 
 
+class AuthStatusV3(V3Contract):
+    auth_mode: Literal["local_workbench", "access_key", "oidc"]
+    authenticated: StrictBool
+    persona: V3PersonaSummary | None = None
+    device_bound_until: AwareDatetime | None = None
+
+
+class AuthLoginRequestV3(V3Contract):
+    access_key: Ref = Field(repr=False)
+    device_id: Ref
+    device_name: Ref
+
+
+DevicePolicyV3 = Literal["rebind_on_key", "strict_lock"]
+
+
+class AdminKeyOperationRequestV3(V3Contract):
+    action: Literal["list", "create", "revoke", "activate", "unbind_devices", "delete"]
+    key_id: UUID | None = None
+    label: Ref | None = None
+    max_devices: StrictInt = Field(default=1, ge=1, le=10)
+    device_policy: DevicePolicyV3 = "rebind_on_key"
+    expires_in_days: PositiveInt | None = Field(default=None, le=36500)
+
+    @model_validator(mode="after")
+    def require_target(self) -> Self:
+        if self.action == "create" and not self.label:
+            raise ValueError("label is required for creation")
+        if self.action not in ("create", "list") and self.key_id is None:
+            raise ValueError("key_id is required for this operation")
+        return self
+
+
+class BoundDeviceV3(V3Contract):
+    device_name: Text
+    bound_at: AwareDatetime
+    last_seen_at: AwareDatetime
+    expires_at: AwareDatetime
+
+
+class AccessKeySummaryV3(V3Contract):
+    key_id: UUID
+    key_prefix: Text
+    label: Text
+    actor_id: Ref
+    status: Literal["active", "revoked"]
+    max_devices: PositiveInt
+    device_policy: DevicePolicyV3
+    bound_device_count: NonNegativeInt
+    bound_devices: list[BoundDeviceV3]
+    created_at: AwareDatetime
+    last_used_at: AwareDatetime | None
+    expires_at: AwareDatetime | None
+
+
+class AdminKeyOperationResultV3(V3Contract):
+    keys: list[AccessKeySummaryV3]
+    issued_plaintext_key: Text | None = Field(default=None, repr=False)
+
+
 class V3PersonaSwitchRequest(V3Contract):
     actor_id: Ref
 

@@ -1,3 +1,4 @@
+import { randomId } from "@/lib/random-id";
 import { useEffect, useRef, useState } from "react";
 import {
   api,
@@ -265,7 +266,7 @@ function AuthorizedWorkspace({
     setBusy(true);
     setReason("");
     const payload = JSON.stringify(request);
-    if (pending.current?.payload !== payload) pending.current = { payload, key: crypto.randomUUID() };
+    if (pending.current?.payload !== payload) pending.current = { payload, key: randomId() };
     try {
       const response = await api<Schema["SessionOperationResultV3"]>(
         path + "/operations",

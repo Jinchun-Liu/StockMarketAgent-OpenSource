@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import ast
 import hashlib
+from io import StringIO
 from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 
 VERSIONS = Path("infra/migrations/versions")
 INITIAL = VERSIONS / "20260721_0001_initial.py"
@@ -29,6 +32,8 @@ R2_CUTOFF_MODE = VERSIONS / "20260904_0019_research_cutoff_mode.py"
 R2_CHECKPOINT = VERSIONS / "20260905_0020_research_checkpoint.py"
 R2_REAL_MODE = VERSIONS / "20260908_0021_real_research_mode.py"
 V3_WORKBENCH = VERSIONS / "20261215_0022_v3_research_workbench.py"
+V3_ACCESS_KEYS = VERSIONS / "20261216_0023_v3_access_keys_and_devices.py"
+HEAD_REVISION = "20261216_0023"
 
 INITIAL_SHA256 = "f9d260ec0e3fd08b796fd60b41387ca2cc7eea8a9aa411ba21d773d2fd6909d2"
 
@@ -69,7 +74,7 @@ def test_r0p_migration_graph_has_one_ordered_head() -> None:
     parents = {parent for _, parent in metadata.values() if parent is not None}
     heads = revisions - parents
 
-    assert heads == {"20261215_0022"}
+    assert heads == {HEAD_REVISION}
     assert metadata[EXPAND] == ("20260723_0002", "20260721_0001")
     assert metadata[BACKFILL] == ("20260723_0003", "20260723_0002")
     assert metadata[VALIDATE] == ("20260723_0004", "20260723_0003")
@@ -91,6 +96,30 @@ def test_r0p_migration_graph_has_one_ordered_head() -> None:
     assert metadata[R2_CHECKPOINT] == ("20260905_0020", "20260904_0019")
     assert metadata[R2_REAL_MODE] == ("20260908_0021", "20260905_0020")
     assert metadata[V3_WORKBENCH] == ("20261215_0022", "20260908_0021")
+    assert metadata[V3_ACCESS_KEYS] == (HEAD_REVISION, "20261215_0022")
+
+
+@pytest.mark.contract
+def test_v3_access_key_migration_is_additive_and_reversible() -> None:
+    output = StringIO()
+    config = Config(output_buffer=output)
+    config.set_main_option("script_location", "infra/migrations")
+    config.attributes["database_url"] = "postgresql+asyncpg://localhost/offline"
+    command.upgrade(config, f"20261215_0022:{HEAD_REVISION}", sql=True)
+    upgrade = " ".join(output.getvalue().split())
+    assert upgrade.count("CREATE TABLE ") == 2
+    assert "CREATE TABLE v3_access_keys (" in upgrade
+    assert "CREATE TABLE v3_access_key_devices (" in upgrade
+    assert "REFERENCES v3_access_keys (key_id) ON DELETE CASCADE" in upgrade
+    assert "ALTER TABLE" not in upgrade and "DROP TABLE" not in upgrade
+
+    offset = output.tell()
+    command.downgrade(config, f"{HEAD_REVISION}:20261215_0022", sql=True)
+    downgrade = output.getvalue()[offset:]
+    assert downgrade.count("DROP TABLE ") == 2
+    assert downgrade.index("DROP TABLE v3_access_key_devices;") < downgrade.index(
+        "DROP TABLE v3_access_keys;"
+    )
 
 
 @pytest.mark.contract

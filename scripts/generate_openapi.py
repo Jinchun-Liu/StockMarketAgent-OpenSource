@@ -42,6 +42,7 @@ ISOLATED_ENV: Final[dict[str, str]] = {
     **({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
     "PYTHONUTF8": "1",
     "APP_ENV": "test",
+    "V3_AUTH_MODE": "local_workbench",
     "APP_NAME": "StockMarketAgent",
     "APP_VERSION": "0.1.0",
     "LC_ALL": "C.UTF-8",

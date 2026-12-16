@@ -1,0 +1,98 @@
+# Apply after compose.yaml with --env-file /run/stockmarketagent/runtime.env.
+# Only Caddy publishes ports. systemd refreshes settings before starting consumers.
+x-database: &database
+  APP_ENV: production
+  WEB_ORIGIN: ${WEB_ORIGIN:?required}
+  DATABASE_URL: ${DATABASE_URL:?required}
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?required}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?required}
+  ENABLE_R1_FIXTURE: "false"
+  R1_RUNTIME_MODE: authorized
+  ENABLE_R1_DEV_LIVE: "false"
+  ENABLE_R2_SYNTHETIC_RESEARCH: "false"
+  ENABLE_V3_LOCAL_WORKBENCH: "false"
+
+x-runtime: &runtime
+  <<: *database
+  V3_AUTH_MODE: access_key
+  V3_COOKIE_SECURE: auto
+  V3_ADMIN_MASTER_KEY: ${V3_ADMIN_MASTER_KEY:?required}
+  V3_AUTH_SIGNING_SECRET: ${V3_AUTH_SIGNING_SECRET:?required}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
+
+services:
+  postgres:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+
+  valkey:
+    restart: unless-stopped
+
+  seaweedfs:
+    restart: unless-stopped
+    ports: !reset []
+
+  # Keep both one-shot jobs and all completion gates from compose.yaml.
+  migrate:
+    environment: *database
+
+  api:
+    restart: on-failure
+    ports: !reset []
+    # Reserve both addresses so the API can start first without taking Web's IP.
+    networks: !override
+      backend: {}
+      forwarder:
+        ipv4_address: 192.168.253.3
+    environment:
+      <<: *runtime
+      FORWARDED_ALLOW_IPS: 192.168.253.2
+
+  worker:
+    restart: on-failure
+    environment: *runtime
+
+  scheduler:
+    restart: on-failure
+    environment:
+      <<: *runtime
+      # The scheduler uses this flag for the v3 outbox and maintenance loop.
+      ENABLE_V3_LOCAL_WORKBENCH: "true"
+
+  web:
+    restart: on-failure
+    ports: !reset []
+    networks: !override
+      edge: {}
+      forwarder:
+        ipv4_address: 192.168.253.2
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: on-failure
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./aws/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge]
+
+networks:
+  edge: {}
+  forwarder:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.168.253.0/29
+
+volumes:
+  caddy-data:
+  caddy-config:

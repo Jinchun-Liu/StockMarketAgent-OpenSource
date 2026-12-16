@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import hmac
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from secrets import token_bytes, token_urlsafe
 from threading import Lock
+from time import monotonic
 from typing import Annotated, Final
 
 import jwt
@@ -16,6 +20,7 @@ from pydantic import SecretStr
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.common.time import utc_now
 from stock_assistant.config import Settings, get_settings
+from stock_assistant.contracts import research_v3 as v
 from stock_assistant.contracts.research_v3 import (
     PLUGIN_IDS,
     V3PermissionPatchRequest,
@@ -25,6 +30,7 @@ from stock_assistant.contracts.research_v3 import (
     V3PersonaSwitchResult,
 )
 from stock_assistant.contracts.security import BearerTokenVerificationRequest
+from stock_assistant.platform.db import v3_keys
 from stock_assistant.platform.identity import CognitoAuthorizationError, CognitoAuthorizationV1_1
 
 _COOKIE: Final = "sma_v3_session"
@@ -43,7 +49,8 @@ _INIT_LOCK = Lock()
 def _local(settings: Settings) -> bool:
     # Even partial OIDC configuration must never fall back to the demo identities.
     return (
-        settings.app_env != "production"
+        settings.v3_auth_mode == "local_workbench"
+        and settings.app_env != "production"
         and settings.enable_v3_local_workbench
         and not settings.enable_r2_private_preview
         and not any(
@@ -93,6 +100,7 @@ def _local_grants(actor_id: str) -> V3PermissionSet:
 class _IdentityState:
     def __init__(self) -> None:
         self.lock = Lock()
+        self.attempts: OrderedDict[str, list[float]] = OrderedDict()
         self.signing_key = token_bytes(32)
         self.overrides: dict[str, V3PermissionSet] = {}
         self.authorizer: CognitoAuthorizationV1_1 | None = None
@@ -163,6 +171,131 @@ def _state(request: Request) -> _IdentityState:
             state = _IdentityState()
             request.app.state.v3_identity = state
         return state
+
+
+def access_key_mode() -> bool:
+    return get_settings().v3_auth_mode == "access_key"
+
+
+def _secret() -> bytes:
+    settings = get_settings()
+    if not access_key_mode() or not settings.v3_auth_signing_secret:
+        raise ApplicationError(ErrorCode.PERMISSION_DENIED, "ACCESS_KEY_MODE_DISABLED")
+    return settings.v3_auth_signing_secret.get_secret_value().encode()
+
+
+@contextmanager
+def _attempt(request: Request) -> Iterator[None]:
+    state = _state(request)
+    address = request.client.host if request.client else "unknown"
+    with state.lock:
+        now = monotonic()
+        attempts = [stamp for stamp in state.attempts.pop(address, []) if now - stamp < 300]
+        state.attempts[address] = attempts
+        if len(state.attempts) > 8192:
+            state.attempts.popitem(last=False)
+        if len(attempts) >= 10:
+            raise ApplicationError(ErrorCode.RATE_LIMITED, "RATE_LIMITED", retryable=True)
+        attempts.append(now)
+    failed = False
+    try:
+        yield
+    except ApplicationError as error:
+        failed = error.code == ErrorCode.UNAUTHENTICATED
+        raise
+    finally:
+        if not failed:
+            with state.lock:
+                active = state.attempts.get(address, [])
+                if now in active:
+                    active.remove(now)
+
+
+async def _session_token(request: Request) -> str:
+    if "authorization" in request.headers:
+        bearer = await _BEARER(request)
+        return bearer.credentials if bearer else ""
+    return request.cookies.get(_COOKIE, "")
+
+
+async def access_session(request: Request) -> v.AuthStatusV3:
+    token = await _session_token(request)
+    if not token:
+        raise ApplicationError(ErrorCode.UNAUTHENTICATED, "AUTH_KEY_REQUIRED")
+    return await v3_keys.authenticate(request.app.state.db_engine, token)
+
+
+async def status(request: Request) -> v.AuthStatusV3:
+    settings = get_settings()
+    mode = settings.v3_auth_mode if access_key_mode() or _local(settings) else "oidc"
+    if await _session_token(request):
+        try:
+            principal = await refresh_v3_principal(request)
+            return v.AuthStatusV3(
+                schema_version="3.0",
+                auth_mode=mode,
+                authenticated=True,
+                persona=principal,
+                device_bound_until=getattr(request.state, "device_expiry", None),
+            )
+        except ApplicationError as error:
+            if error.code != ErrorCode.UNAUTHENTICATED:
+                raise
+    return v.AuthStatusV3(schema_version="3.0", auth_mode=mode, authenticated=False)
+
+
+def _secure(request: Request) -> bool:
+    policy = get_settings().v3_cookie_secure
+    return policy == "true" or (
+        policy == "auto"
+        and (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+        )
+    )
+
+
+async def login(
+    request: Request, response: Response, body: v.AuthLoginRequestV3, idem: str
+) -> v.AuthStatusV3:
+    secret = _secret()
+    with _attempt(request):
+        result, token = await v3_keys.login(request.app.state.db_engine, secret, body, idem)
+    response.set_cookie(
+        _COOKIE,
+        token,
+        httponly=True,
+        secure=_secure(request),
+        samesite="lax",
+        path="/",
+        max_age=int(v3_keys.LIFETIME.total_seconds()),
+        expires=result.device_bound_until,
+    )
+    return result
+
+
+async def logout(request: Request, response: Response) -> v.AuthStatusV3:
+    _secret()
+    token = await _session_token(request)
+    if token:
+        await v3_keys.logout(request.app.state.db_engine, token)
+    response.delete_cookie(
+        _COOKIE, path="/", httponly=True, secure=_secure(request), samesite="lax"
+    )
+    return v.AuthStatusV3(schema_version="3.0", auth_mode="access_key", authenticated=False)
+
+
+async def admin_keys(
+    request: Request, body: v.AdminKeyOperationRequestV3, master: str | None, idem: str
+) -> v.AdminKeyOperationResultV3:
+    secret = _secret()
+    with _attempt(request):
+        expected = get_settings().v3_admin_master_key
+        if not expected or not hmac.compare_digest(
+            (master or "").encode(), expected.get_secret_value().encode()
+        ):
+            raise ApplicationError(ErrorCode.UNAUTHENTICATED, "ADMIN_KEY_REQUIRED")
+    return await v3_keys.manage(request.app.state.db_engine, secret, body, idem)
 
 
 def _set_session(request: Request, response: Response, result: V3PersonaSwitchResult) -> None:
@@ -266,6 +399,13 @@ async def _authenticate(
 ) -> V3PersonaSummary:
     settings = get_settings()
     state = _state(request)
+    if access_key_mode():
+        session: v.AuthStatusV3 = request.scope.get("state", {}).pop(
+            "initial_session", None
+        ) or await access_session(request)
+        request.state.device_expiry = session.device_bound_until
+        assert session.persona is not None
+        return session.persona
     if "authorization" in request.headers and bearer is None:
         raise ApplicationError(ErrorCode.UNAUTHENTICATED, "AUTH_TOKEN_INVALID")
     if _local(settings):

@@ -241,6 +241,102 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+.wb .wb-login {
+  width: min(100% - 32px, 462px);
+  padding-top: clamp(32px, 10vh, 112px);
+}
+.wb-login h1 {
+  text-wrap: balance;
+}
+.wb-login > p,
+.wb-login footer button {
+  color: var(--muted);
+}
+.wb-login footer {
+  text-align: center;
+}
+.wb-key-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.wb-key-input label {
+  grid-column: 1 / -1;
+}
+.wb-login label,
+.wb-key-admin label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.wb dialog:has(.wb-key-list, .wb-key-fields) {
+  width: min(1080px, calc(100% - 32px));
+}
+.wb-key-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr) minmax(138px, 1fr) minmax(332px, 2fr);
+  gap: 16px;
+}
+.wb-key-list {
+  overflow-x: auto;
+}
+.wb-key-list table {
+  width: 100%;
+  min-width: 810px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.wb-key-list :is(th, td) {
+  text-align: left;
+  padding: 12px 8px;
+  border-top: 1px solid var(--line);
+}
+.wb-key-list th[scope="row"] {
+  width: 20%;
+}
+.wb-key-list th:last-child {
+  width: 260px;
+}
+.wb-key-list :is(thead, small, summary) {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.wb-key-list small {
+  display: block;
+}
+.wb-key-list td code {
+  white-space: nowrap;
+}
+.wb-device {
+  margin: 12px 0 0;
+  border-inline-start: 3px solid var(--blue);
+  padding: 10px 16px;
+  background: var(--surface);
+  font-size: 15px;
+}
+.wb-key-admin code {
+  font-family: "IBM Plex Mono", monospace;
+  user-select: all;
+}
+.wb-issued {
+  background: var(--tint);
+  border-inline-start: 3px solid var(--blue);
+  padding: 20px;
+}
+@media (max-width: 940px) {
+  .wb-key-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-key-fields label:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 600px) {
+  .wb-key-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .wb-entry,
 .wb-resume {
   display: block;
@@ -437,6 +533,9 @@
   margin: 18mm;
 }
 @media print {
+  .wb .wb-login,
+  .wb dialog:has(.wb-key-admin),
+  .wb .wb-key-admin,
   .wb-header,
   .wb-dialogue,
   .wb .wb-segment,

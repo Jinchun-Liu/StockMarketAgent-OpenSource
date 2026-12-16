@@ -168,9 +168,6 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
             self.live
             and body.execution_mode_preference != "offline_deterministic"
             and call.principal.permissions.allow_external_model_export
-            and not body.material_refs
-            and body.source_policy != "attachments_only"
-            and "behavior-pressure" not in body.allowed_sources
         )
         if body.material_refs:
             materials = await rows(

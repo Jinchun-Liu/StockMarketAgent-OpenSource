@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -22,6 +23,48 @@ from stock_assistant.modules.research.v3_harness import (
 from stock_assistant.modules.research.v3_harness_runtime import SCHEMAS, Call, ReportDraft, Runtime
 
 
+def _to_openai_strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Close every object without changing the Pydantic schema or local validators."""
+
+    def visit(node: dict[str, Any]) -> dict[str, Any]:
+        if "$ref" in node:
+            return {"$ref": node["$ref"]}
+        node.pop("default", None)
+        node.pop("title", None)
+        for key in ("$defs", "definitions"):
+            if key in node:
+                node[key] = {name: visit(child) for name, child in node[key].items()}
+        if node.get("type") == "object" or "properties" in node:
+            if isinstance(node.get("additionalProperties"), dict):
+                raise ValueError("strict tool schemas require fixed object properties")
+            properties = node.setdefault("properties", {})
+            required = node.get("required", [])
+            for name, field in properties.items():
+                optional = name not in required or "default" in field
+                child = visit(field)
+                if optional and not nullable(child):
+                    child = {"anyOf": [child, {"type": "null"}]}
+                properties[name] = child
+            node["additionalProperties"] = False
+            node["required"] = list(properties)
+        if "items" in node:
+            node["items"] = visit(node["items"])
+        for key in ("anyOf", "oneOf", "allOf", "prefixItems"):
+            if key in node:
+                node[key] = [visit(child) for child in node[key]]
+        return node
+
+    def nullable(node: dict[str, Any]) -> bool:
+        kind = node.get("type")
+        return (
+            kind == "null"
+            or (isinstance(kind, list) and "null" in kind)
+            or any(nullable(child) for child in node.get("anyOf", []))
+        )
+
+    return visit(deepcopy(schema))
+
+
 @dataclass(frozen=True)
 class PriceTable:
     version: str
@@ -31,7 +74,8 @@ class PriceTable:
 
     def charge(self, inputs: int, outputs: int, cached: int = 0) -> Decimal:
         if (
-            not 0 <= cached <= inputs
+            any(type(n) is not int for n in (inputs, outputs, cached))
+            or not 0 <= cached <= inputs
             or outputs < 0
             or min(self.input_per_million, self.output_per_million, self.cached_per_million) < 0
         ):
@@ -45,6 +89,43 @@ class PriceTable:
 
 class ProviderFailure(RuntimeError):
     """Safe category, never the response body or credentials."""
+
+
+def _parse_output(data: dict[str, Any]) -> tuple[list[Call], ReportDraft | None]:
+    """Check the whole turn before executing any tools or accepting a report."""
+    if data.get("status", "completed") != "completed" or data.get("error"):
+        raise ProviderFailure("incomplete")
+    calls: list[Call] = []
+    texts: list[str] = []
+    try:
+        output = data["output"]
+        if not isinstance(output, list):
+            raise ValueError
+        for item in output:
+            if item["type"] == "reasoning":
+                continue
+            if item.get("status", "completed") != "completed":
+                raise ProviderFailure("incomplete")
+            if item["type"] == "function_call":
+                call = Call.model_validate({k: item[k] for k in ("call_id", "name", "arguments")})
+                if not call.call_id.strip():
+                    raise ValueError
+                calls.append(call)
+            elif item["type"] == "message":
+                for part in item["content"]:
+                    if part["type"] == "refusal":
+                        raise ProviderFailure("refusal")
+                    if part["type"] == "output_text":
+                        texts.append(part["text"])
+            else:
+                raise ValueError
+        if calls:
+            return calls, None
+        if len(texts) != 1 or not isinstance(texts[0], str):
+            raise ProviderFailure("incomplete")
+        return [], ReportDraft.model_validate_json(texts[0])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ProviderFailure("invalid_output") from None
 
 
 def _delay(header: str | None, attempt: int) -> float:
@@ -221,7 +302,7 @@ class OpenAIResponsesAdapter:
                             "type": "function",
                             "name": k,
                             "strict": True,
-                            "parameters": m.model_json_schema(),
+                            "parameters": _to_openai_strict_schema(m.model_json_schema()),
                         }
                         for k, m in SCHEMAS.items()
                         if runtime.allowed(k)
@@ -231,30 +312,21 @@ class OpenAIResponsesAdapter:
                             "type": "json_schema",
                             "name": "ReportDraft",
                             "strict": True,
-                            "schema": ReportDraft.model_json_schema(),
+                            "schema": _to_openai_strict_schema(ReportDraft.model_json_schema()),
                         }
                     },
                 }
                 data = await self._send(client, runtime, payload, deadline)
                 self.rounds += 1
-                output = data.get("output", [])
-                calls = [
-                    Call.model_validate({k: item.get(k) for k in ("call_id", "name", "arguments")})
-                    for item in output
-                    if item.get("type") == "function_call"
-                ]
+                calls, draft = _parse_output(data)
                 if not calls:
-                    for item in output:
-                        for part in item.get("content", []):
-                            if part.get("type") == "output_text":
-                                return ReportDraft.model_validate_json(part["text"])
-                    raise ProviderFailure("incomplete")
+                    return draft
                 if len(calls) > runtime.limit - len(runtime.calls) or len(
                     {c.call_id for c in calls} - seen
                 ) != len(calls):
                     raise ProviderFailure("invalid_call_batch")
                 seen.update(c.call_id for c in calls)
-                turns.extend(output)
+                turns.extend(data["output"])
                 count = len(runtime.cache)
 
                 async def execute(c: Call) -> None:

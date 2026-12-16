@@ -67,6 +67,7 @@ function backend() {
     },
   );
   const fetcher = vi.fn(async (url: string): Promise<Response> => {
+    if (url.endsWith("/auth/status")) return reply({ auth_mode: "local_workbench", authenticated: true });
     if (url.endsWith("workbench-bootstrap"))
       return reply({
         actor_id: "alpha",

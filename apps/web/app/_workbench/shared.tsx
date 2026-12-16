@@ -1,6 +1,7 @@
+import { randomId } from "@/lib/random-id";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { components } from "@/lib/api/openapi.generated";
-import { watchAccess, watchVisibility } from "./access";
+import { sessionExpired, watchAccess, watchVisibility } from "./access";
 
 export type Schema = components["schemas"];
 export type Session = Schema["ResearchSessionViewV3"];
@@ -47,7 +48,7 @@ async function request<T>(
   method = "GET",
   body?: unknown,
   key?: string,
-  replay?: SyntheticReplay,
+  option?: SyntheticReplay | { adminKey: string },
 ): Promise<{ data: T; headers: Headers }> {
   const { signal } = identity;
   let response: Response;
@@ -56,23 +57,30 @@ async function request<T>(
       method,
       credentials: "same-origin",
       cache: "no-store",
+      redirect: "error",
       signal,
       headers: {
         Accept: "application/json",
-        ...(replay ? { "X-V3-Synthetic-Replay": replay } : {}),
-        ...(method === "GET" ? {} : { "Idempotency-Key": key ?? crypto.randomUUID() }),
+        ...(path === "/auth/admin/keys" && typeof option === "object" ? { "X-V3-Admin-Key": option.adminKey } : {}),
+        ...(typeof option === "string" ? { "X-V3-Synthetic-Replay": option } : {}),
+        ...(method === "GET" ? {} : { "Idempotency-Key": key ?? randomId() }),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
+    signal.throwIfAborted();
     throw new Error("连接中断，请检查网络后重试");
   }
   const payload = await response.json().catch(() => null);
   signal.throwIfAborted();
-  if (!response.ok)
-    throw new ApiError(response.status, typeof payload?.detail === "string" ? payload.detail : undefined);
-  if (!payload || !("data" in payload)) throw new Error("服务返回的数据不完整，请重试");
+  if (!response.ok) {
+    if (response.status === 401 && path !== "/auth/login" && path !== "/auth/admin/keys") sessionExpired();
+    const detail = !path.startsWith("/auth/") && typeof payload?.detail === "string" ? payload.detail : undefined;
+    throw new ApiError(response.status, detail);
+  }
+  if (!payload || typeof payload !== "object" || !("data" in payload))
+    throw new Error("服务返回的数据不完整，请重试");
   // Strip restricted fields before a redacted response can enter React state,
   // even when an older service still populates one of the optional fields.
   if (payload.data?.redacted === true && path.includes("/evidence/")) {

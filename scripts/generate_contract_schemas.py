@@ -108,6 +108,36 @@ class SchemaTarget:
 
 SCHEMA_TARGETS: Final = (
     SchemaTarget(
+        model=research_v3.AccessKeySummaryV3,
+        version="3.0",
+        relative_path=Path("schemas/research/access-key-summary.v3.0.schema.json"),
+    ),
+    SchemaTarget(
+        model=research_v3.AdminKeyOperationRequestV3,
+        version="3.0",
+        relative_path=Path("schemas/research/admin-key-operation-request.v3.0.schema.json"),
+    ),
+    SchemaTarget(
+        model=research_v3.AdminKeyOperationResultV3,
+        version="3.0",
+        relative_path=Path("schemas/research/admin-key-operation-result.v3.0.schema.json"),
+    ),
+    SchemaTarget(
+        model=research_v3.AuthLoginRequestV3,
+        version="3.0",
+        relative_path=Path("schemas/research/auth-login-request.v3.0.schema.json"),
+    ),
+    SchemaTarget(
+        model=research_v3.AuthStatusV3,
+        version="3.0",
+        relative_path=Path("schemas/research/auth-status.v3.0.schema.json"),
+    ),
+    SchemaTarget(
+        model=research_v3.BoundDeviceV3,
+        version="3.0",
+        relative_path=Path("schemas/research/bound-device.v3.0.schema.json"),
+    ),
+    SchemaTarget(
         model=research_v3.BudgetTierCapsV3,
         version="3.0",
         relative_path=Path("schemas/research/budget-tier-caps.v3.0.schema.json"),

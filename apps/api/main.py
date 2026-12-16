@@ -4,13 +4,15 @@ import hashlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
 
+from apps.api import v3_identity
 from apps.api.http import (
     RequestContextMiddleware,
     application_error_handler,
@@ -33,10 +35,37 @@ from apps.api.routes.research_v3 import bind_workbench, install_problem_schema
 from apps.api.routes.research_v3 import router as research_v3_router
 from apps.api.routes.today_stream import router as today_stream_router
 from apps.api.runtime import database_url_from_environment
-from stock_assistant.common.errors import ApplicationError
+from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.config import get_settings
 from stock_assistant.platform.db.v3_assets import reconcile_tombstones
 from stock_assistant.platform.db.v3_service import Workbench
+
+
+class CloudAccessGuard:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and v3_identity.access_key_mode():
+            request = Request(scope, receive)
+            path = scope["path"].rstrip("/")
+            try:
+                if path in ("/api/v3/session-personas", "/api/v3/session-personas/switch"):
+                    raise ApplicationError(ErrorCode.PERMISSION_DENIED, "LOCAL_WORKBENCH_DISABLED")
+                if path.startswith(("/api/v1/", "/api/v2/", "/api/v3/")) and path not in (
+                    "/api/v1/health/live",
+                    "/api/v1/health/ready",
+                    "/api/v3/auth/status",
+                    "/api/v3/auth/login",
+                    "/api/v3/auth/logout",
+                    "/api/v3/auth/admin/keys",
+                ):
+                    request.state.initial_session = await v3_identity.access_session(request)
+            except ApplicationError as error:
+                response = await application_error_handler(request, error)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 @asynccontextmanager
@@ -103,6 +132,7 @@ app = FastAPI(
     redoc_url=None,
     lifespan=lifespan,
 )
+app.add_middleware(CloudAccessGuard)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[str(settings.web_origin).rstrip("/")],
@@ -117,6 +147,7 @@ app.add_middleware(
         "X-Correlation-ID",
         "X-Request-ID",
         "X-V3-Synthetic-Replay",
+        "X-V3-Admin-Key",
     ],
     expose_headers=[
         "ETag",

@@ -34,31 +34,26 @@ from stock_assistant.platform.v3_market import read_post_close
 
 
 class ResponsesSettings(BaseSettings):
-    """Use explicit local billing units. Never assume a vendor rate for a model."""
+    """Versioned workbench budget units, independent of provider invoices."""
 
     model_config = SettingsConfigDict(env_prefix="V3_OPENAI_", allow_inf_nan=False)
     model: str = Field(default="gpt-6.3-astra", min_length=1, max_length=256)
     effort: str = Field(default="high", min_length=1, max_length=32)
     timeout: float = Field(default=45, gt=0, lt=110)
-    price_table_version: str | None = Field(default=None, min_length=1, max_length=128)
-    input_per_million: Decimal | None = Field(default=None, gt=0)
-    output_per_million: Decimal | None = Field(default=None, gt=0)
-    cached_per_million: Decimal | None = Field(default=None, ge=0)
+    price_table_version: str = Field(default="astra-6.3-units-v1", min_length=1, max_length=128)
+    input_per_million: Decimal = Field(default=Decimal("2.50"), gt=0)
+    output_per_million: Decimal = Field(default=Decimal("10.00"), gt=0)
+    cached_per_million: Decimal = Field(default=Decimal("0.50"), ge=0)
     api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
 
     def prices(self) -> PriceTable | None:
-        if not (
-            self.api_key
-            and self.price_table_version
-            and self.input_per_million
-            and self.output_per_million
-        ):
+        if not self.api_key or not self.api_key.get_secret_value().strip():
             return None
         return PriceTable(
             self.price_table_version,
             self.input_per_million,
             self.output_per_million,
-            self.input_per_million if self.cached_per_million is None else self.cached_per_million,
+            self.cached_per_million,
         )
 
 
@@ -100,13 +95,7 @@ async def _planner(
         return OfflineDeterministicResponsesAdapter()
     settings = ResponsesSettings()
     rates = settings.prices()
-    if (
-        session.request.material_refs
-        or "behavior-pressure" in session.request.allowed_sources
-        or session.request.source_policy == "attachments_only"
-        or not settings.api_key
-        or not rates
-    ):
+    if not settings.api_key or not rates:
         return OfflineDeterministicResponsesAdapter()
     if lease.checkpoint.get("price_table_version") != rates.version:
         raise ValueError("run price table unavailable")
@@ -145,7 +134,7 @@ async def _planner(
         )
 
     return OpenAIResponsesAdapter(
-        api_key=settings.api_key,
+        api_key=SecretStr(settings.api_key.get_secret_value().strip()),
         reserve=reserve,
         settle=settle,
         hold=hold,

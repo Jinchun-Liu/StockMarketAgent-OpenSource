@@ -485,6 +485,58 @@
       "maturity": "owner-isolated-jointly-verified-report-v2"
     },
     {
+      "id": "http:research.research-v3.auth-status:v3",
+      "version": "3.0",
+      "method": "GET",
+      "path": "/api/v3/auth/status",
+      "handler": "apps.api.routes.research_v3.auth_status",
+      "file": "apps/api/routes/research_v3.py",
+      "response_contract": "stock_assistant.contracts.api.ApiResponse[stock_assistant.contracts.research_v3.AuthStatusV3]",
+      "maturity": "authenticated-workbench-adapter",
+      "status": "implemented",
+      "owner": "research",
+      "compatibility": "major-versioned"
+    },
+    {
+      "id": "http:research.research-v3.auth-login:v3",
+      "version": "3.0",
+      "method": "POST",
+      "path": "/api/v3/auth/login",
+      "handler": "apps.api.routes.research_v3.auth_login",
+      "file": "apps/api/routes/research_v3.py",
+      "response_contract": "stock_assistant.contracts.api.ApiResponse[stock_assistant.contracts.research_v3.AuthStatusV3]",
+      "maturity": "authenticated-workbench-adapter",
+      "status": "implemented",
+      "owner": "research",
+      "compatibility": "major-versioned"
+    },
+    {
+      "id": "http:research.research-v3.auth-logout:v3",
+      "version": "3.0",
+      "method": "POST",
+      "path": "/api/v3/auth/logout",
+      "handler": "apps.api.routes.research_v3.auth_logout",
+      "file": "apps/api/routes/research_v3.py",
+      "response_contract": "stock_assistant.contracts.api.ApiResponse[stock_assistant.contracts.research_v3.AuthStatusV3]",
+      "maturity": "authenticated-workbench-adapter",
+      "status": "implemented",
+      "owner": "research",
+      "compatibility": "major-versioned"
+    },
+    {
+      "id": "http:research.research-v3.admin-keys:v3",
+      "version": "3.0",
+      "method": "POST",
+      "path": "/api/v3/auth/admin/keys",
+      "handler": "apps.api.routes.research_v3.admin_keys",
+      "file": "apps/api/routes/research_v3.py",
+      "response_contract": "stock_assistant.contracts.api.ApiResponse[stock_assistant.contracts.research_v3.AdminKeyOperationResultV3]",
+      "maturity": "authenticated-workbench-adapter",
+      "status": "implemented",
+      "owner": "research",
+      "compatibility": "major-versioned"
+    },
+    {
       "id": "http:research.research-v3.personas:v3",
       "version": "3.0",
       "method": "GET",
@@ -1985,6 +2037,60 @@
       "version": "3.0",
       "path": "schemas/research/permission-set.v3.0.schema.json",
       "model": "stock_assistant.contracts.research_v3.V3PermissionSet",
+      "status": "published",
+      "owner": "research",
+      "compatibility": "immutable-version"
+    },
+    {
+      "id": "schema:research.access-key-summary:v3.0",
+      "version": "3.0",
+      "path": "schemas/research/access-key-summary.v3.0.schema.json",
+      "model": "stock_assistant.contracts.research_v3.AccessKeySummaryV3",
+      "status": "published",
+      "owner": "research",
+      "compatibility": "immutable-version"
+    },
+    {
+      "id": "schema:research.admin-key-operation-request:v3.0",
+      "version": "3.0",
+      "path": "schemas/research/admin-key-operation-request.v3.0.schema.json",
+      "model": "stock_assistant.contracts.research_v3.AdminKeyOperationRequestV3",
+      "status": "published",
+      "owner": "research",
+      "compatibility": "immutable-version"
+    },
+    {
+      "id": "schema:research.admin-key-operation-result:v3.0",
+      "version": "3.0",
+      "path": "schemas/research/admin-key-operation-result.v3.0.schema.json",
+      "model": "stock_assistant.contracts.research_v3.AdminKeyOperationResultV3",
+      "status": "published",
+      "owner": "research",
+      "compatibility": "immutable-version"
+    },
+    {
+      "id": "schema:research.auth-login-request:v3.0",
+      "version": "3.0",
+      "path": "schemas/research/auth-login-request.v3.0.schema.json",
+      "model": "stock_assistant.contracts.research_v3.AuthLoginRequestV3",
+      "status": "published",
+      "owner": "research",
+      "compatibility": "immutable-version"
+    },
+    {
+      "id": "schema:research.auth-status:v3.0",
+      "version": "3.0",
+      "path": "schemas/research/auth-status.v3.0.schema.json",
+      "model": "stock_assistant.contracts.research_v3.AuthStatusV3",
+      "status": "published",
+      "owner": "research",
+      "compatibility": "immutable-version"
+    },
+    {
+      "id": "schema:research.bound-device:v3.0",
+      "version": "3.0",
+      "path": "schemas/research/bound-device.v3.0.schema.json",
+      "model": "stock_assistant.contracts.research_v3.BoundDeviceV3",
       "status": "published",
       "owner": "research",
       "compatibility": "immutable-version"

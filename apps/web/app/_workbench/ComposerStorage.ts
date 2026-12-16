@@ -1,3 +1,4 @@
+import { randomId } from "@/lib/random-id";
 import type { Options, Request } from "./ComposerModel";
 
 const DRAFT_PREFIX = "sma:v3:draft:";
@@ -109,7 +110,10 @@ export async function requestHash(request: Request) {
         )
       : value,
   );
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  const bytes = new TextEncoder().encode(canonical);
+  const digest = crypto.subtle
+    ? await crypto.subtle.digest("SHA-256", bytes)
+    : (await import("./requestDigest")).requestDigest(bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -117,7 +121,7 @@ export async function pendingKey(actor: string, digest: string, active: () => bo
   try {
     return await withPending(actor, records => {
       if (!active()) return;
-      records[digest] ??= { idempotencyKey: crypto.randomUUID(), createdAt: Date.now() };
+      records[digest] ??= { idempotencyKey: randomId(), createdAt: Date.now() };
       return records[digest].idempotencyKey;
     });
   } catch {

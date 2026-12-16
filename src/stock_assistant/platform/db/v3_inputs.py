@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.common.time import utc_now
-from stock_assistant.config import get_settings
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_tools_materials import parse_material, validate_materials
 from stock_assistant.platform.db.v3_access import current, identity, missing, require
@@ -290,20 +289,15 @@ class Inputs:
         start = time.monotonic()
         p = request.payload
         sentence = p.test_frame
-        live_audio = bool(p.audio_base64)
+        token = os.getenv("OPENAI_API_KEY", "").strip() if p.audio_base64 else ""
+        live_audio = (
+            bool(token)
+            and (
+                await current(self.engine, request.principal)
+            ).permissions.allow_external_model_export
+        )
         recording_call: v.ResearchCallV3[_OfflineRecording] | None = None
-        settings = get_settings()
-        if (
-            p.audio_base64
-            and settings.app_env != "production"
-            and settings.enable_v3_local_workbench
-            and not (
-                os.getenv("OPENAI_API_KEY")
-                and os.getenv("V3_ENABLE_AUDIO_EXPORT") == "1"
-                and os.getenv("V3_ENABLE_PAID_AUDIO") == "1"
-                and os.getenv("V3_OPENAI_AUDIO_PER_MINUTE")
-            )
-        ):
+        if p.audio_base64 and not live_audio:
             # Discard the decoded bytes immediately after hashing. The ordinary receipt
             # helper hashes the metadata and digest together, scoped by owner and key.
             recording_call = v.ResearchCallV3(
@@ -321,12 +315,8 @@ class Inputs:
                 ),
             )
             sentence = "【本地离线转写示例，未识别录音内容】远川今年前三季度经营现金流是多少？"  # noqa: RUF001
-            live_audio = False
         if live_audio and p.audio_base64:
             owner = request.principal.actor_id
-            principal = await current(self.engine, request.principal)
-            if not principal.permissions.allow_external_model_export:
-                raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "AUDIO_EXPORT_DISABLED")
             budget = BudgetRepository(self.engine)
             charge = StandaloneCharge(
                 owner,
@@ -336,11 +326,14 @@ class Inputs:
             async with self.engine.begin() as db:
                 if prior := await replay(db, request, v.TranscriptionResultV3):
                     return prior
-                token, price = _audio_config()
-                # The caller's duration is an estimate. Reserve the full five-minute cap.
-                await budget.reserve_standalone(db, charge, price * 5)
+                model = (
+                    os.getenv("V3_OPENAI_TRANSCRIBE_MODEL", "").strip() or "gpt-4o-mini-transcribe"
+                )
+                price = _audio_price()
+                maximum = max(price * 5, _token_charge(model, 16_000, 0, 2_000))
+                await budget.reserve_standalone(db, charge, maximum)
             sentence = await _transcript(
-                budget, charge, request.principal, token, price, p.audio_base64
+                budget, charge, request.principal, token, price, p.audio_base64, model, maximum
             )
         if not sentence:
             raise ApplicationError(ErrorCode.UNPROCESSABLE, "NO_TRANSCRIPT")
@@ -379,26 +372,46 @@ class Inputs:
             # receipt in this single transaction, including deterministic test frames.
             mutation = recording_call or request
             if not live_audio:
-                if prior := await replay(db, mutation, v.TranscriptionResultV3):
+                try:
+                    prior = await replay(db, mutation, v.TranscriptionResultV3)
+                except ApplicationError as error:
+                    if recording_call is None or error.code != ErrorCode.IDEMPOTENCY_MISMATCH:
+                        raise
+                    if await replay(db, request, v.TranscriptionResultV3):
+                        raise ApplicationError(
+                            ErrorCode.RIGHTS_BLOCKED, "AUDIO_EXPORT_DISABLED"
+                        ) from None
+                    raise
+                if prior:
                     return prior
             return await receipt(db, mutation, result)
 
 
-def _audio_config() -> tuple[str, Decimal]:
-    token = os.getenv("OPENAI_API_KEY")
-    if (
-        not token
-        or os.getenv("V3_ENABLE_AUDIO_EXPORT") != "1"
-        or os.getenv("V3_ENABLE_PAID_AUDIO") != "1"
-    ):
-        raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "AUDIO_EXPORT_DISABLED")
+def _audio_price() -> Decimal:
     try:
-        price = Decimal(os.getenv("V3_OPENAI_AUDIO_PER_MINUTE", ""))
+        price = Decimal(os.getenv("V3_OPENAI_AUDIO_PER_MINUTE", "0.006"))
         if not price.is_finite() or price <= 0:
             raise ValueError
     except (InvalidOperation, ValueError) as exc:
         raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "AUDIO_PRICE_UNAVAILABLE") from exc
-    return token, price
+    return price
+
+
+def _token_charge(model: str, audio: int, text: int, output: int) -> Decimal:
+    if any(type(n) is not int or n < 0 for n in (audio, text, output)):
+        raise ValueError("invalid transcription usage")
+    units = audio * 3 + text * Decimal("1.25") + output * 5
+    return units * (1 if model.startswith("gpt-4o-mini-transcribe") else 2) / 1_000_000
+
+
+def _audio_file(audio: bytes) -> tuple[str, bytes, str]:
+    if audio[4:8] == b"ftyp":
+        return "voice.mp4", audio, "audio/mp4"
+    if audio.startswith(b"OggS"):
+        return "voice.ogg", audio, "audio/ogg"
+    if audio.startswith(b"RIFF") and audio[8:12] == b"WAVE":
+        return "voice.wav", audio, "audio/wav"
+    return "voice.webm", audio, "audio/webm"
 
 
 async def _transcript(
@@ -408,35 +421,50 @@ async def _transcript(
     token: str,
     price: Decimal,
     encoded: str,
+    model: str,
+    maximum: Decimal,
 ) -> str:
     # Reservation committed before the provider call. A network timeout, malformed usage
     # or cancelled request leaves the complete reservation on hold for reconciliation.
     actual: Decimal | None = Decimal(0)
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
             if not (
                 await current(budget.engine, principal)
             ).permissions.allow_external_model_export:
                 raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "AUDIO_EXPORT_DISABLED")
             audio = base64.b64decode(encoded, validate=True)
             actual = None
-            response = await client.post(
-                "https://api.openai.com/v1/audio/transcriptions",
-                headers={"Authorization": "Bearer " + token},
-                data={"model": "whisper-1"},
-                files={"file": ("voice.webm", audio)},
-            )
+            async with asyncio.timeout(30):
+                response = await client.post(
+                    "https://api.openai.com/v1/audio/transcriptions",
+                    headers={"Authorization": "Bearer " + token},
+                    data={"model": model, "response_format": "json"},
+                    files={"file": _audio_file(audio)},
+                )
             if response.status_code in {400, 401, 403, 413, 422, 429}:
                 actual = Decimal(0)
             response.raise_for_status()
             result = response.json()
             usage = result["usage"]
-            if usage["type"] != "duration" or type(usage["seconds"]) not in (int, float):
+            if usage["type"] == "tokens":
+                inputs = usage["input_tokens"]
+                details = usage.get("input_token_details", {})
+                audio_tokens = details.get("audio_tokens", inputs)
+                text_tokens = details.get("text_tokens", 0)
+                cost = _token_charge(model, audio_tokens, text_tokens, usage["output_tokens"])
+                if type(inputs) is not int or audio_tokens + text_tokens != inputs:
+                    raise ValueError
+            elif usage["type"] == "duration" and type(usage["seconds"]) in (int, float):
+                seconds = Decimal(str(usage["seconds"]))
+                if not seconds.is_finite() or not 0 < seconds <= 300:
+                    raise ValueError
+                cost = price * seconds / 60
+            else:
                 raise ValueError
-            seconds = Decimal(str(usage["seconds"]))
-            if not seconds.is_finite() or not 0 < seconds <= 300:
+            if cost > maximum:
                 raise ValueError
-            actual = price * seconds / 60
+            actual = cost
             sentence = result["text"]
             if not isinstance(sentence, str) or not sentence.strip():
                 raise ValueError
@@ -445,7 +473,18 @@ async def _transcript(
             ).permissions.allow_external_model_export:
                 raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "AUDIO_EXPORT_DISABLED")
             return sentence
-    except (httpx.HTTPError, KeyError, TypeError, ValueError, InvalidOperation) as exc:
-        raise ApplicationError(ErrorCode.DEPENDENCY_UNAVAILABLE, "TRANSCRIPTION_FAILED") from exc
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+        actual = Decimal(0)
+        raise ApplicationError(ErrorCode.DEPENDENCY_UNAVAILABLE, "TRANSCRIPTION_FAILED") from None
+    except (
+        httpx.HTTPError,
+        OSError,
+        AttributeError,
+        KeyError,
+        TypeError,
+        ValueError,
+        InvalidOperation,
+    ):
+        raise ApplicationError(ErrorCode.DEPENDENCY_UNAVAILABLE, "TRANSCRIPTION_FAILED") from None
     finally:
         await asyncio.shield(budget.reconcile_standalone(charge, actual))

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { sessionExpired } from "./access";
 import { api, Dialog, Pending, useResource, type Schema } from "./shared";
 import { compareReports, reconcileComparison, type ChangeRow } from "./ReaderComparison";
 import { cutoff } from "./ReaderEvidence";
@@ -39,6 +40,7 @@ function ExportPreview({ base, version, kind }: Omit<ToolProps, "onClose"> & { k
       const response = await fetch(`/api/v3${base}/exports/${encodeURIComponent(file.export_id)}/download`, {
         credentials: "include", cache: "no-store", signal: controller.signal,
       });
+      if (response.status === 401 && !controller.signal.aborted) sessionExpired();
       if (!response.ok || !response.headers.get("content-type")?.startsWith("application/pdf")) {
         throw new Error("无法下载 PDF，请核对当前权限后重试。");
       }

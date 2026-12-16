@@ -1,3 +1,4 @@
+import { randomId } from "@/lib/random-id";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./shared";
 import { base64, materialLimit, message, selection, version, type Material, type Upload } from "./ComposerModel";
@@ -33,7 +34,7 @@ function fromFile(file: File): Entry {
     throw new Error(file.name + " 格式不支持。请使用 PDF、XLSX、CSV、PNG 或 JPEG。");
   }
   if (!file.size) throw new Error(file.name + " 是空文件。");
-  return { key: crypto.randomUUID(), name: file.name, size: file.size, kind, source: file, range: "" };
+  return { key: randomId(), name: file.name, size: file.size, kind, source: file, range: "" };
 }
 
 const statusText = { ready: "已解析", partial: "部分解析", failed: "解析失败", pending: "解析中" };
@@ -114,7 +115,7 @@ export function useComposerMaterials(saved?: Draft["materials"]) {
   async function upload(row: Entry) {
     const { source, kind, name, range, key, size } = row;
     if (!source || !kind) return;
-    const uploadKey = row.value ? crypto.randomUUID() : row.uploadKey ?? crypto.randomUUID();
+    const uploadKey = row.value ? randomId() : row.uploadKey ?? randomId();
     const next = { source, kind, name, range, key, size, uploadKey };
     if (row.value) {
       update(key, { ...row, pending: true });
@@ -155,7 +156,7 @@ export function useComposerMaterials(saved?: Draft["materials"]) {
       if (!["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password || !parsed.hostname.includes(".")) {
         throw new Error();
       }
-      add([{ key: crypto.randomUUID(), source: parsed.href, name: parsed.href, kind: "public_url", size: 0, range: "" }]);
+      add([{ key: randomId(), source: parsed.href, name: parsed.href, kind: "public_url", size: 0, range: "" }]);
       setUrl("");
     } catch {
       setError("请输入不含账号密码的公开 http 或 https 链接。");

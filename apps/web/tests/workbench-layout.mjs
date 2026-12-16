@@ -107,6 +107,8 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/api/v3/**", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/auth/status"))
+      return route.fulfill({ json: { data: { auth_mode: "local_workbench", authenticated: true } } });
     const data = path.endsWith("bootstrap")
       ? bootstrap
       : path.endsWith("/demo")

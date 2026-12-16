@@ -202,6 +202,23 @@ async def test_at19_permanent_or_ambiguous_no_retry(code):
     assert ("AMBIGUOUS_HOLD" in "".join(result.report.gaps)) == (code == "timeout")
 
 
+async def test_attachment_export_requires_current_reader_and_model_grants():
+    request = question().model_copy(
+        update={"material_refs": [uuid4()], "source_policy": "attachments_only"}
+    )
+    grants = PERMISSIONS
+
+    async def refresh():
+        return grants
+
+    runtime = Runtime(request, PERMISSIONS, [], refresh, None, None, ())
+    await runtime.export_gate()
+    for update in ({"allow_external_model_export": False}, {"enabled_plugin_ids": []}):
+        grants = PERMISSIONS.model_copy(update=update)
+        with pytest.raises(PermissionError):
+            await runtime.export_gate()
+
+
 async def test_at18_at19_at20_responses_pairing_retry_and_export_gate(monkeypatch):
     events = []
     waits = []

@@ -518,6 +518,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/auth/admin/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Keys */
+        post: operations["admin_keys_api_v3_auth_admin_keys_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auth Login */
+        post: operations["auth_login_api_v3_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auth Logout */
+        post: operations["auth_logout_api_v3_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/auth/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Auth Status */
+        get: operations["auth_status_api_v3_auth_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/budgets": {
         parameters: {
             query?: never;
@@ -1142,6 +1210,51 @@ export interface components {
              */
             schema_version: "3.0";
         };
+        /** AccessKeySummaryV3 */
+        AccessKeySummaryV3: {
+            /** Actor Id */
+            actor_id: string;
+            /** Bound Device Count */
+            bound_device_count: number;
+            /** Bound Devices */
+            bound_devices: components["schemas"]["BoundDeviceV3"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Device Policy
+             * @enum {string}
+             */
+            device_policy: "rebind_on_key" | "strict_lock";
+            /** Expires At */
+            expires_at: string | null;
+            /**
+             * Key Id
+             * Format: uuid
+             */
+            key_id: string;
+            /** Key Prefix */
+            key_prefix: string;
+            /** Label */
+            label: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Max Devices */
+            max_devices: number;
+            /**
+             * Schema Version
+             * @default 3.0
+             * @constant
+             */
+            schema_version: "3.0";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "revoked";
+        };
         /**
          * ActiveTargetState
          * @description Point-in-time state returned by GET active-target.
@@ -1176,9 +1289,58 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** AdminKeyOperationRequestV3 */
+        AdminKeyOperationRequestV3: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "list" | "create" | "revoke" | "activate" | "unbind_devices" | "delete";
+            /**
+             * Device Policy
+             * @default rebind_on_key
+             * @enum {string}
+             */
+            device_policy: "rebind_on_key" | "strict_lock";
+            /** Expires In Days */
+            expires_in_days?: number | null;
+            /** Key Id */
+            key_id?: string | null;
+            /** Label */
+            label?: string | null;
+            /**
+             * Max Devices
+             * @default 1
+             */
+            max_devices: number;
+            /**
+             * Schema Version
+             * @default 3.0
+             * @constant
+             */
+            schema_version: "3.0";
+        };
+        /** AdminKeyOperationResultV3 */
+        AdminKeyOperationResultV3: {
+            /** Issued Plaintext Key */
+            issued_plaintext_key?: string | null;
+            /** Keys */
+            keys: components["schemas"]["AccessKeySummaryV3"][];
+            /**
+             * Schema Version
+             * @default 3.0
+             * @constant
+             */
+            schema_version: "3.0";
+        };
         /** ApiResponse[ActiveTargetState] */
         ApiResponse_ActiveTargetState_: {
             data: components["schemas"]["ActiveTargetState"];
+            meta: components["schemas"]["ResponseMeta"];
+        };
+        /** ApiResponse[AdminKeyOperationResultV3] */
+        ApiResponse_AdminKeyOperationResultV3_: {
+            data: components["schemas"]["AdminKeyOperationResultV3"];
             meta: components["schemas"]["ResponseMeta"];
         };
         /** ApiResponse[Annotated[Union[EventEvidenceView, EventEvidenceViewV1_1, EventEvidenceViewV1_2], FieldInfo(annotation=NoneType, required=True, discriminator='schema_version')]] */
@@ -1191,6 +1353,11 @@ export interface components {
         ApiResponse_Annotated_Union_PremarketBriefingView__PremarketBriefingViewV1_1__PremarketBriefingViewV1_2__PremarketBriefingViewV1_3___FieldInfo_annotation_NoneType__required_True__discriminator__schema_version____: {
             /** Data */
             data: components["schemas"]["PremarketBriefingView"] | components["schemas"]["PremarketBriefingViewV1_1"] | components["schemas"]["PremarketBriefingViewV1_2"] | components["schemas"]["PremarketBriefingViewV1_3"];
+            meta: components["schemas"]["ResponseMeta"];
+        };
+        /** ApiResponse[AuthStatusV3] */
+        ApiResponse_AuthStatusV3_: {
+            data: components["schemas"]["AuthStatusV3"];
             meta: components["schemas"]["ResponseMeta"];
         };
         /** ApiResponse[BehaviorPressurePage] */
@@ -1523,6 +1690,40 @@ export interface components {
             /** Score */
             score: number | null;
         };
+        /** AuthLoginRequestV3 */
+        AuthLoginRequestV3: {
+            /** Access Key */
+            access_key: string;
+            /** Device Id */
+            device_id: string;
+            /** Device Name */
+            device_name: string;
+            /**
+             * Schema Version
+             * @default 3.0
+             * @constant
+             */
+            schema_version: "3.0";
+        };
+        /** AuthStatusV3 */
+        AuthStatusV3: {
+            /**
+             * Auth Mode
+             * @enum {string}
+             */
+            auth_mode: "local_workbench" | "access_key" | "oidc";
+            /** Authenticated */
+            authenticated: boolean;
+            /** Device Bound Until */
+            device_bound_until?: string | null;
+            persona?: components["schemas"]["V3PersonaSummary"] | null;
+            /**
+             * Schema Version
+             * @default 3.0
+             * @constant
+             */
+            schema_version: "3.0";
+        };
         /**
          * BandTransitionDirection
          * @enum {string}
@@ -1748,6 +1949,32 @@ export interface components {
             score_mapping?: components["schemas"]["EmpiricalRankMapping"] | null;
             /** Structure Dimensions */
             structure_dimensions: components["schemas"]["MarketStructureDimension"][];
+        };
+        /** BoundDeviceV3 */
+        BoundDeviceV3: {
+            /**
+             * Bound At
+             * Format: date-time
+             */
+            bound_at: string;
+            /** Device Name */
+            device_name: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /**
+             * Schema Version
+             * @default 3.0
+             * @constant
+             */
+            schema_version: "3.0";
         };
         /**
          * BriefingChangeType
@@ -11592,6 +11819,388 @@ export interface operations {
                          */
                         type: string;
                     };
+                };
+            };
+        };
+    };
+    admin_keys_api_v3_auth_admin_keys_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminKeyOperationRequestV3"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminKeyOperationResultV3_"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PERMISSION_DENIED / RIGHTS_BLOCKED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description VALIDATION_ERROR / UNPROCESSABLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    auth_login_api_v3_auth_login_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthLoginRequestV3"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AuthStatusV3_"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PERMISSION_DENIED / RIGHTS_BLOCKED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description VALIDATION_ERROR / UNPROCESSABLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    auth_logout_api_v3_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AuthStatusV3_"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PERMISSION_DENIED / RIGHTS_BLOCKED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description VALIDATION_ERROR / UNPROCESSABLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    auth_status_api_v3_auth_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AuthStatusV3_"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PERMISSION_DENIED / RIGHTS_BLOCKED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description VALIDATION_ERROR / UNPROCESSABLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

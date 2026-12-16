@@ -1,0 +1,27 @@
+{$PUBLIC_DOMAIN::80} {
+	request_body {
+		max_size 55MB
+	}
+
+	@tls protocol https
+	header @tls Strict-Transport-Security "max-age=31536000"
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), geolocation=()"
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+	}
+
+	# Caddy is the first public hop. Next rewrites /api/* to the private API.
+	reverse_proxy web:3000 {
+		flush_interval -1
+		header_up -Forwarded
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+		header_up X-Forwarded-Port {http.request.local.port}
+	}
+}

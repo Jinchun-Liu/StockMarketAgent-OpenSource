@@ -59,6 +59,7 @@ const nextConfig: NextConfig = {
   ...(staticBuild
     ? {}
     : {
+        experimental: { proxyClientMaxBodySize: 55_000_000 },
         async rewrites() {
           return [
             {

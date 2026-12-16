@@ -9,10 +9,12 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, FastAPI, Header, Query, Request, Response
+from fastapi import APIRouter, FastAPI, Header, Query, Request, Response, Security
 from fastapi.responses import StreamingResponse
+from fastapi.security import APIKeyHeader
 from pydantic import AwareDatetime, PositiveInt
 
+from apps.api import v3_identity
 from apps.api.http import request_ids
 from apps.api.routes.active_target import PROBLEM_DETAILS_SCHEMA
 from apps.api.v3_identity import (
@@ -60,6 +62,7 @@ router = APIRouter(
 IdempotencyKey = Annotated[
     str, Header(alias="Idempotency-Key", min_length=1, max_length=256, pattern=r"^\S+$")
 ]
+AdminKey = Annotated[str, Security(APIKeyHeader(name="X-V3-Admin-Key", scheme_name="V3AdminKey"))]
 
 
 def install_problem_schema(application: FastAPI) -> None:
@@ -109,6 +112,38 @@ def _response[T](request: Request, data: T, as_of: datetime | None = None) -> Ap
             request_id=request_id, correlation_id=correlation_id, as_of=as_of or utc_now()
         ),
     )
+
+
+@router.get("/auth/status", response_model=ApiResponse[v.AuthStatusV3])
+async def auth_status(request: Request) -> ApiResponse[v.AuthStatusV3]:
+    return _response(request, await v3_identity.status(request))
+
+
+@router.post("/auth/login", response_model=ApiResponse[v.AuthStatusV3])
+async def auth_login(
+    request: Request,
+    response: Response,
+    body: v.AuthLoginRequestV3,
+    idempotency_key: IdempotencyKey,
+) -> ApiResponse[v.AuthStatusV3]:
+    return _response(request, await v3_identity.login(request, response, body, idempotency_key))
+
+
+@router.post("/auth/logout", response_model=ApiResponse[v.AuthStatusV3])
+async def auth_logout(
+    request: Request, response: Response, idempotency_key: IdempotencyKey
+) -> ApiResponse[v.AuthStatusV3]:
+    return _response(request, await v3_identity.logout(request, response))
+
+
+@router.post("/auth/admin/keys", response_model=ApiResponse[v.AdminKeyOperationResultV3])
+async def admin_keys(
+    request: Request,
+    body: v.AdminKeyOperationRequestV3,
+    idempotency_key: IdempotencyKey,
+    master: AdminKey,
+) -> ApiResponse[v.AdminKeyOperationResultV3]:
+    return _response(request, await v3_identity.admin_keys(request, body, master, idempotency_key))
 
 
 @router.get("/session-personas", response_model=ApiResponse[list[v.V3PersonaSummary]])

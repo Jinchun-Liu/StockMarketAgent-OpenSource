@@ -1,3 +1,5 @@
+import { randomId } from "@/lib/random-id";
+
 // Storage events only reach other documents. Deliver the same invalidation to
 // active resources here without putting private content in the notification.
 type Change = { kind: "rights" | "identity" } | { kind: "deleted"; sessionId: string };
@@ -5,8 +7,21 @@ const local = new EventTarget();
 
 export function announce(change: Change) {
   local.dispatchEvent(new CustomEvent("change", { detail: change }));
-  const value = change.kind === "deleted" ? change.sessionId : crypto.randomUUID();
-  localStorage.setItem("sma:v3:" + change.kind, value);
+  const value = change.kind === "deleted" ? change.sessionId : randomId();
+  try {
+    localStorage.setItem("sma:v3:" + change.kind, value);
+  } catch {
+    return;
+  }
+}
+
+export function sessionExpired() {
+  local.dispatchEvent(new Event("expired"));
+}
+
+export function watchExpiry(handler: () => void) {
+  local.addEventListener("expired", handler);
+  return () => local.removeEventListener("expired", handler);
 }
 
 export function watchAccess(handler: (change: Change, remote: boolean) => void) {

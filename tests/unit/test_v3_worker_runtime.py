@@ -109,6 +109,57 @@ async def test_at08_checkpoint_failure_does_not_publish(monkeypatch: pytest.Monk
     repo.fail.assert_awaited_once()
 
 
+@pytest.mark.parametrize("key", [None, "", "   ", "fixture-only"])
+async def test_openai_key_alone_selects_live_or_offline(monkeypatch, key):
+    for name in (
+        "MODEL",
+        "EFFORT",
+        "PRICE_TABLE_VERSION",
+        "INPUT_PER_MILLION",
+        "OUTPUT_PER_MILLION",
+        "CACHED_PER_MILLION",
+    ):
+        monkeypatch.delenv("V3_OPENAI_" + name, raising=False)
+    if key is None:
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("OPENAI_API_KEY", key)
+    repo = worker.configured_repository(MagicMock())
+    enabled = bool(key and key.strip())
+    assert repo.live is enabled
+    version = "astra-6.3-units-v1" if enabled else "offline-v1"
+    assert repo.metadata["price_table_version"] == version
+    lease = _lease(live=True)
+    lease.checkpoint.update(repo.metadata)
+    planner = await worker._planner(repo, lease, lease.principal.permissions)
+    if enabled:
+        assert isinstance(planner, OpenAIResponsesAdapter)
+        assert planner.model_id == "gpt-6.3-astra" and planner.effort == "high"
+        assert planner.prices == worker.PriceTable(
+            version, Decimal("2.50"), Decimal("10.00"), Decimal("0.50")
+        )
+    else:
+        assert planner.model_mode == "offline_deterministic"
+
+
+@pytest.mark.parametrize("source", ["materials", "attachments_only", "behavior-pressure"])
+async def test_planner_leaves_source_export_decisions_to_runtime(monkeypatch, source):
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
+    repo = worker.configured_repository(MagicMock())
+    lease = _lease(live=True)
+    lease.checkpoint.update(repo.metadata)
+    request = lease.session.request
+    if source == "behavior-pressure":
+        request.allowed_sources = [source]
+    else:
+        request.material_refs = [uuid4()]
+        if source == "attachments_only":
+            request.source_policy = source
+    assert isinstance(
+        await worker._planner(repo, lease, lease.principal.permissions), OpenAIResponsesAdapter
+    )
+
+
 async def test_at19_worker_budget_callbacks_and_external_opt_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

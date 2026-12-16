@@ -1,3 +1,4 @@
+import { randomId } from "@/lib/random-id";
 import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, Dialog, message, Pending, stamp, useResource, type Schema, type Session, type SyntheticReplay } from "./shared";
 import { CalibrationChart } from "./Charts";
@@ -100,7 +101,7 @@ export function HypothesisForm({
     };
     setBusy(true);
     const payload = JSON.stringify(rule);
-    if (pending.current?.payload !== payload) pending.current = { payload, key: crypto.randomUUID() };
+    if (pending.current?.payload !== payload) pending.current = { payload, key: randomId() };
     try {
       await api("/hypotheses", "POST", rule, pending.current.key);
       onClose();

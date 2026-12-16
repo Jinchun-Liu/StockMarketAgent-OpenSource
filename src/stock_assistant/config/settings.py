@@ -17,6 +17,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        hide_input_in_errors=True,
         extra="ignore",
     )
 
@@ -79,6 +80,10 @@ class Settings(BaseSettings):
     enable_r2_real_research: bool = False
     enable_r2_private_preview: bool = False
     enable_v3_local_workbench: bool = True
+    v3_auth_mode: Literal["local_workbench", "access_key", "oidc"] = "local_workbench"
+    v3_admin_master_key: SecretStr | None = None
+    v3_auth_signing_secret: SecretStr | None = None
+    v3_cookie_secure: Literal["auto", "true", "false"] = "auto"
     cognito_issuer: AnyHttpUrl | None = None
     cognito_client_id: str | None = Field(default=None, min_length=1, max_length=128)
     cognito_jwks_url: AnyHttpUrl | None = None
@@ -135,6 +140,23 @@ class Settings(BaseSettings):
     snapshot_freshness_grace_minutes: int = Field(default=15, ge=1, le=180)
     snapshot_advisory_lock_id: int = Field(default=1_105_503_150, ge=1)
     public_smoke_attempts: int = Field(default=3, ge=1, le=5)
+
+    @model_validator(mode="after")
+    def validate_access_key_mode(self) -> "Settings":
+        if self.v3_auth_mode == "access_key":
+            if (
+                not self.v3_admin_master_key
+                or len(self.v3_admin_master_key.get_secret_value().strip()) < 16
+            ):
+                raise ValueError("V3_ADMIN_MASTER_KEY requires at least 16 characters")
+            if (
+                not self.v3_auth_signing_secret
+                or len(self.v3_auth_signing_secret.get_secret_value().strip()) < 32
+            ):
+                raise ValueError("V3_AUTH_SIGNING_SECRET requires at least 32 characters")
+            if self.app_env == "production" and "r1_runtime_mode" not in self.model_fields_set:
+                self.r1_runtime_mode = SourceRuntimeMode.AUTHORIZED
+        return self
 
     @model_validator(mode="after")
     def private_preview_requires_complete_runtime_configuration(self) -> "Settings":

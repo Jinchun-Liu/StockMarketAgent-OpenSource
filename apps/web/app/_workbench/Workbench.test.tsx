@@ -27,6 +27,7 @@ it("clears local drafts, including the incoming owner's stale draft, before awai
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, init: RequestInit) => {
+      if (path.endsWith("/auth/status")) return reply({ auth_mode: "local_workbench", authenticated: false });
       if (path.endsWith("/workbench-bootstrap")) return reply({ ...bootstrap, ...people[who] });
       if (path.endsWith("/session-personas")) return reply(people);
       if (path.endsWith("/switch")) {
@@ -54,7 +55,8 @@ it("P2-08 refreshes home after an unrelated deletion without remounting the draf
   const updating = new Promise<Response>((resolve) => { finish = resolve; });
   const read = vi.fn().mockResolvedValueOnce(reply(data)).mockReturnValueOnce(updating)
     .mockResolvedValueOnce(reply({ ...data, due_hypothesis_count: 3 }));
-  vi.stubGlobal("fetch", (path: string) => path.endsWith("/workbench-bootstrap") ? read() : Promise.resolve(reply({ items: [] })));
+  vi.stubGlobal("fetch", (path: string) => path.endsWith("/workbench-bootstrap") ? read() :
+    Promise.resolve(reply(path.endsWith("/auth/status") ? { auth_mode: "local_workbench" } : { items: [] })));
   history.replaceState(null, "", "/");
   render(<Workbench />);
   const textarea = await screen.findByLabelText("研究问题");
@@ -85,7 +87,8 @@ it("invalidates a pending home refresh immediately when another tab switches per
   const stale = new Promise<Response>((resolve) => { resolveOld = resolve; });
   const read = vi.fn().mockResolvedValueOnce(reply({ ...bootstrap, ...people[0] }))
     .mockReturnValueOnce(stale).mockImplementation(() => Promise.resolve(reply({ ...bootstrap, ...people[1] })));
-  vi.stubGlobal("fetch", (path: string) => path.endsWith("/workbench-bootstrap") ? read() : Promise.resolve(reply({ items: [] })));
+  vi.stubGlobal("fetch", (path: string) => path.endsWith("/workbench-bootstrap") ? read() :
+    Promise.resolve(reply(path.endsWith("/auth/status") ? { auth_mode: "local_workbench" } : { items: [] })));
   history.replaceState(null, "", "/#new");
   render(<Workbench />);
   const first = await screen.findByLabelText("研究问题");

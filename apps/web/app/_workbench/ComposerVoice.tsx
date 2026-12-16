@@ -1,3 +1,4 @@
+import { randomId } from "@/lib/random-id";
 import { useEffect, useRef, useState } from "react";
 import { base64, message, version, type Schema } from "./ComposerModel";
 import { api } from "./shared";
@@ -62,7 +63,7 @@ export function ComposerVoice({ insert, setBusy, canExport, mode }: Props) {
     setError("");
     setBusy(true);
     setStatus("request");
-    const recording: Recording = { started: 0, elapsed: 0, chunks: [], sample, idempotencyKey: crypto.randomUUID() };
+    const recording: Recording = { started: 0, elapsed: 0, chunks: [], sample, idempotencyKey: randomId() };
     current.current = recording;
     let stream: MediaStream | undefined;
     try {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -15,11 +16,12 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from stock_assistant.config import get_settings
+from stock_assistant.contracts.research_v3 import PLUGIN_IDS, V3PermissionSet
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 INITIAL_REVISION = "20260721_0001"
 PREVIOUS_HEAD_REVISION = "20260830_0018"
-HEAD_REVISION = "20261215_0022"
+HEAD_REVISION = "20261216_0023"
 
 CLUSTER_ID = UUID("00000000-0000-0000-0000-000000000101")
 FIRST_REVISION_ID = UUID("00000000-0000-0000-0000-000000000111")
@@ -89,6 +91,77 @@ async def _event_revisions(database_url: str) -> list[tuple[UUID, UUID, int, UUI
                 (row.id, row.logical_event_id, row.revision, row.supersedes_revision_id)
                 for row in rows
             ]
+    finally:
+        await engine.dispose()
+
+
+async def _check_access_key_storage(database_url: str) -> None:
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await connection.exec_driver_sql("SET LOCAL TIME ZONE 'UTC'")
+            key = (
+                await connection.exec_driver_sql(
+                    """
+                    INSERT INTO v3_access_keys (key_id, key_prefix, key_hash, label, actor_id)
+                    SELECT id, 'sma-k-test', repeat('a', 64), 'Synthetic', 'key:' || id::text
+                    FROM (SELECT gen_random_uuid() AS id) AS fixture
+                    RETURNING *
+                    """
+                )
+            ).one()
+            assert key.max_devices == 1 and key.device_policy == "rebind_on_key"
+            assert key.status == "active"
+            assert key.created_at and key.expires_at is None and key.last_used_at is None
+            assert V3PermissionSet.model_validate(key.permissions_json) == V3PermissionSet(
+                schema_version="3.0",
+                allow_raw_disclosure_text=True,
+                allow_external_model_export=True,
+                allow_governed_web=True,
+                enabled_plugin_ids=list(PLUGIN_IDS),
+            )
+            insert_device = text(
+                """
+                INSERT INTO v3_access_key_devices (
+                    device_session_id, key_id, device_id_hash, session_token_hash, device_name
+                ) VALUES (gen_random_uuid(), :key_id, :device, repeat('b', 64), 'Browser')
+                RETURNING bound_at, last_seen_at, expires_at, revoked_at
+                """
+            )
+            device = (
+                await connection.execute(insert_device, {"key_id": key.key_id, "device": "c" * 64})
+            ).one()
+            assert device.revoked_at is None and device.bound_at == device.last_seen_at
+            assert device.expires_at == device.bound_at + timedelta(days=90)
+            with pytest.raises(IntegrityError):
+                async with connection.begin_nested():
+                    await connection.execute(
+                        insert_device, {"key_id": key.key_id, "device": "d" * 64}
+                    )
+
+            for invalid in (
+                "UPDATE v3_access_keys SET max_devices = 0",
+                "UPDATE v3_access_keys SET max_devices = 11",
+                "UPDATE v3_access_keys SET device_policy = 'unknown'",
+                "UPDATE v3_access_keys SET status = 'unknown'",
+                """
+                INSERT INTO v3_access_keys (key_id, key_prefix, key_hash, label, actor_id)
+                SELECT gen_random_uuid(), key_prefix, key_hash, label, 'other' FROM v3_access_keys
+                """,
+                """
+                INSERT INTO v3_access_keys (key_id, key_prefix, key_hash, label, actor_id)
+                SELECT gen_random_uuid(), key_prefix, repeat('e', 64), label, actor_id
+                FROM v3_access_keys
+                """,
+            ):
+                with pytest.raises(IntegrityError):
+                    async with connection.begin_nested():
+                        await connection.exec_driver_sql(invalid)
+
+            await connection.execute(
+                text("DELETE FROM v3_access_keys WHERE key_id = :key_id"), {"key_id": key.key_id}
+            )
+            assert await connection.scalar(text("SELECT count(*) FROM v3_access_key_devices")) == 0
     finally:
         await engine.dispose()
 
@@ -503,10 +576,12 @@ def test_empty_and_previous_head_upgrade_on_disposable_postgres(
     )
 
     command.upgrade(config, "20260904_0019")
+    command.upgrade(config, "20261215_0022")
     command.upgrade(config, "head")
     assert asyncio.run(_fetch_scalar(database_url, "SELECT version_num FROM alembic_version")) == (
         HEAD_REVISION
     )
+    asyncio.run(_check_access_key_storage(database_url))
     assert (
         asyncio.run(
             _fetch_scalar(

@@ -258,12 +258,13 @@ class Runtime:
 
     async def export_gate(self) -> None:
         await self.refresh()
-        # No third-party grant accompanies a private attachment. Keep it local.
         if (
             not self.permissions.allow_external_model_export
             or "behavior-pressure" in self.sources
-            or self.request.material_refs
-            or self.request.source_policy == "attachments_only"
+            or (
+                self.request.material_refs
+                and "material-reader" not in self.permissions.enabled_plugin_ids
+            )
             or any(not self.allowed(name) for name in self.calls)
         ):
             raise PermissionError("external export denied")

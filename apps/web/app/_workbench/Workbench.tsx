@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Composer } from "./Composer";
 import { purgeDrafts } from "./ComposerStorage";
-import { announce, watchAccess } from "./access";
+import { announce, watchAccess, watchExpiry, watchVisibility } from "./access";
+import { AuthGate } from "./AuthGate";
+import { auth, type AuthStatus } from "./authApi";
 import { History } from "./History";
 import { Tracking } from "./Tracking";
 import { Workspace } from "./Workspace";
 import { Settings } from "./Settings";
-import { api, invalidate, message, Pending, useResource, type Bootstrap, type Session } from "./shared";
+import { api, ApiError, invalidate, message, Pending, useResource, type Bootstrap, type Session } from "./shared";
 import "./workbench.css";
 
 const pages = { new: "新研究", history: "历史", tracking: "跟踪与复盘", settings: "设置与工具" };
@@ -20,12 +22,37 @@ function clearDrafts() {
 export function Workbench() {
   const [page, setPage] = useState("new");
   const [dark, setDark] = useState(false);
-  const [switching, setSwitching] = useState(false);
+  const [phase, setPhase] = useState<"ready" | "signedOut" | "switching" | "loggingOut">("ready");
   const [error, setError] = useState("");
   const [copy, setCopy] = useState<Session["request"]>();
   const [accessRevision, setAccessRevision] = useState(0);
-  const bootstrap = useResource<Bootstrap>(switching ? null : "/workbench-bootstrap");
+  const status = useResource<AuthStatus>(phase === "ready" ? auth.statusPath : null);
+  const { data: account, reload: reloadStatus } = status;
+  const signedOut = phase === "signedOut" || (account?.auth_mode === "access_key" && !account.authenticated);
+  const bootstrap = useResource<Bootstrap>(account && !signedOut ? "/workbench-bootstrap" : null);
   const { reload, refresh } = bootstrap;
+  const reset = useCallback((next: "ready" | "signedOut") => {
+    clearDrafts();
+    setCopy(undefined);
+    setError("");
+    setPage("new");
+    window.history.replaceState(null, "", "#new");
+    setPhase(next);
+    reloadStatus();
+    reload();
+  }, [reload, reloadStatus]);
+  useEffect(() => {
+    if (account?.auth_mode !== "access_key" || !account.authenticated) return;
+    let live = true;
+    const stop = watchVisibility(() => {
+      void auth.status().then(current => {
+        if (!live) return;
+        if (!current.authenticated) reset("signedOut");
+        else if (current.persona?.actor_id !== account.persona?.actor_id) reset("ready");
+      }).catch(() => undefined);
+    });
+    return () => { live = false; stop(); };
+  }, [account, reset]);
   useEffect(() => {
     function navigate(event?: HashChangeEvent) {
       const next = location.hash.slice(1) || "new";
@@ -34,14 +61,11 @@ export function Workbench() {
       if (next !== "new") setCopy(undefined);
     }
     purgeDrafts(false);
+    const stopExpiry = watchExpiry(() => reset("signedOut"));
     const unsubscribe = watchAccess((change, remote) => {
       if (!remote) return;
       if (change.kind === "identity") {
-        clearDrafts();
-        setCopy(undefined);
-        setPage("new");
-        window.location.replace("#new");
-        reload();
+        reset("ready");
         return;
       }
       // The reader independently checks access to the current session and
@@ -60,27 +84,36 @@ export function Workbench() {
       cancelAnimationFrame(frame);
       window.removeEventListener("hashchange", navigate);
       unsubscribe();
+      stopExpiry();
     };
-  }, [reload, refresh]);
+  }, [reset, refresh]);
   function open(id: string, version?: number) {
     const next = "study/" + encodeURIComponent(id) + (version ? "/v/" + version : "");
     if (page === next) reload();
     else location.hash = next;
   }
-  async function switchPersona(actor_id: string) {
-    setSwitching(true);
+  function identityChanged(next: "ready" | "signedOut") {
+    reset(next);
+    announce({ kind: "identity" });
+  }
+  async function login(key: string, device: string) {
+    await auth.login(key, device);
+    identityChanged("ready");
+  }
+  async function changeIdentity(actor_id?: string) {
+    setPhase(actor_id ? "switching" : "loggingOut");
     setCopy(undefined);
     setError("");
     clearDrafts();
     try {
-      await api("/session-personas/switch", "POST", { schema_version: "3.0", actor_id });
-      announce({ kind: "identity" });
-      location.hash = "new";
+      if (actor_id) await api("/session-personas/switch", "POST", { schema_version: "3.0", actor_id });
+      else await auth.logout();
+      identityChanged(actor_id ? "ready" : "signedOut");
     } catch (e) {
+      if ((e instanceof ApiError && e.status === 401) || (e instanceof DOMException && e.name === "AbortError")) return;
       setError(message(e));
-    } finally {
       reload();
-      setSwitching(false);
+      setPhase("ready");
     }
   }
   const data = bootstrap.data;
@@ -105,13 +138,13 @@ export function Workbench() {
           </svg>
           StockMarketAgent
         </a>
-        <nav aria-label="主要导航">
+        {data && <nav aria-label="主要导航">
           {Object.entries(pages).map(([id, label]) => (
             <a key={id} aria-current={active === id ? "page" : undefined} href={"#" + id}>
               {label}
             </a>
           ))}
-        </nav>
+        </nav>}
         <div className="row wb-account">
           {data && <a href="#settings">{data.display_name}</a>}
           <button
@@ -146,11 +179,13 @@ export function Workbench() {
       <main id="wb-main" tabIndex={-1} key={data?.actor_id}>
         {error && <p role="alert">{error}</p>}
         {data && bootstrap.error && <Pending resource={{ error: bootstrap.error, reload: refresh }} />}
-        {switching ? (
-          <p role="status">切换身份中…</p>
+        {signedOut ? (
+          <AuthGate onLogin={login} />
+        ) : phase !== "ready" ? (
+          <p className="wb-page" role="status">{phase === "switching" ? "切换身份中…" : "正在退出…"}</p>
         ) : !data ? (
           <div className="wb-page">
-            <Pending resource={bootstrap} />
+            <Pending resource={account ? bootstrap : status} />
           </div>
         ) : study ? (
           <Workspace
@@ -172,7 +207,8 @@ export function Workbench() {
         ) : page === "tracking" ? (
           <Tracking key={accessRevision} />
         ) : page === "settings" ? (
-          <Settings key={accessRevision} bootstrap={data} onSwitch={switchPersona} refresh={reload} />
+          <Settings key={accessRevision} bootstrap={data} status={account} onSwitch={changeIdentity}
+            onLogout={() => changeIdentity()} refresh={reload} />
         ) : (
           <div className="wb-home">
             <Composer

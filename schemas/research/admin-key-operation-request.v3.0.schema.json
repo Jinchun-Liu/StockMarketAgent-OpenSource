@@ -1,0 +1,91 @@
+{
+  "$id": "https://stock-market-agent.local/schemas/research/admin-key-operation-request.v3.0.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "list",
+        "create",
+        "revoke",
+        "activate",
+        "unbind_devices",
+        "delete"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "device_policy": {
+      "default": "rebind_on_key",
+      "enum": [
+        "rebind_on_key",
+        "strict_lock"
+      ],
+      "title": "Device Policy",
+      "type": "string"
+    },
+    "expires_in_days": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 36500,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expires In Days"
+    },
+    "key_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Key Id"
+    },
+    "label": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Label"
+    },
+    "max_devices": {
+      "default": 1,
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Max Devices",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "3.0",
+      "default": "3.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "action"
+  ],
+  "title": "AdminKeyOperationRequestV3",
+  "type": "object",
+  "x-contract-model": "stock_assistant.contracts.research_v3.AdminKeyOperationRequestV3",
+  "x-schema-version": "3.0"
+}

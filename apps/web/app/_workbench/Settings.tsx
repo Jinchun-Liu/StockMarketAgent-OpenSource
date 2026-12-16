@@ -2,9 +2,17 @@
 
 import { useState, type ReactNode } from "react";
 import { announce } from "./access";
+import type { AuthStatus } from "./authApi";
+import { AdminKeysModal } from "./AdminKeysModal";
 import { api, message, Pending, stamp, useResource, type Bootstrap, type Schema } from "./shared";
 
-type Props = { bootstrap: Bootstrap; onSwitch: (id: string) => void; refresh: () => void };
+type Props = {
+  bootstrap: Bootstrap;
+  onSwitch: (id: string) => void;
+  refresh: () => void;
+  status?: AuthStatus | undefined;
+  onLogout?: () => void;
+};
 type Caps = Schema["BudgetTierCapsV3"];
 type Plugin = Schema["PluginStatusV3"];
 const version = { schema_version: "3.0" } as const;
@@ -42,13 +50,18 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
   return <div className="row wb-between"><span>{label}</span><strong>{children}</strong></div>;
 }
 
-function Account({ bootstrap, onSwitch, refresh }: Props) {
-  const people = useResource<Schema["V3PersonaSummary"][]>("/session-personas");
+function Account({ bootstrap, onSwitch, refresh, status, onLogout }: Props) {
+  const local = !status || status.auth_mode === "local_workbench";
+  const people = useResource<Schema["V3PersonaSummary"][]>(local ? "/session-personas" : null);
+  const [admin, setAdmin] = useState(false);
   const action = useAction();
   return <>
     <section className="wb-entry stack">
       <h2>当前身份</h2>
-      {!people.data ? <Pending resource={people} /> : people.data.length ?
+      {!local ? <div className="row wb-between">
+        <strong>{bootstrap.display_name}</strong>
+        {status.auth_mode === "access_key" && <button onClick={onLogout}>退出当前设备</button>}
+      </div> : !people.data ? <Pending resource={people} /> : people.data.length ?
         <label className="row wb-between">本地研究员
           <select aria-label="切换本地研究员" value={bootstrap.actor_id}
             onChange={e => onSwitch(e.target.value)}>
@@ -56,6 +69,11 @@ function Account({ bootstrap, onSwitch, refresh }: Props) {
           </select>
         </label> : <p>{bootstrap.display_name}</p>}
       {!!people.data?.length && <small>切换后将立即清空未发送的草稿和当前页面的研究内容。</small>}
+      {status?.auth_mode === "access_key" && <>
+        {status.device_bound_until && <p>此设备绑定至 {stamp(status.device_bound_until)}（上海时间）</p>}
+        <div><button onClick={() => setAdmin(true)}>密钥与设备管理</button></div>
+        {admin && <AdminKeysModal onClose={() => setAdmin(false)} />}
+      </>}
     </section>
     <section className="wb-entry stack">
       <h2>数据与外发权限</h2>

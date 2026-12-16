@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/random-id";
 import { useState } from "react";
 import { announce } from "./access";
 import { api, Badges, Dialog, message, Pending, sessions, stamp, useResource, type Schema, type Session } from "./shared";
@@ -18,7 +19,7 @@ function DeleteSession({ session, onClose, onDeleted }: {
   const [choice, choose] = useState<Preview["choices"][number]>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [key] = useState(() => crypto.randomUUID());
+  const [key] = useState(() => randomId());
   const visibleCount = preview?.linked_hypotheses.length ?? 0;
   const reportedCount = Number(resource.headers?.get("X-V3-Linked-Hypothesis-Count"));
   const linkedCount = Number.isSafeInteger(reportedCount) ? Math.max(visibleCount, reportedCount) : visibleCount;

@@ -290,6 +290,24 @@ it("P1-05 reauthorizes saved attachment references and resolves subjects after r
   expect(created()[0]?.body.material_refs).toEqual(["existing"]);
 });
 
+it("keeps canonical retry keys on HTTP without randomUUID or SubtleCrypto", async () => {
+  const request = { ...defaultOptions, execution_mode_preference: "auto", question: "应收账款" } as const;
+  const expected = await requestHash(request);
+  vi.stubGlobal("crypto", { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) });
+  expect(await requestHash(request)).toBe(expected);
+  render(<Composer bootstrap={bootstrap} onOpen={open} />);
+  edit(request.question);
+  failCreate = true;
+  click("发送");
+  await screen.findByText(/连接中断/);
+  const key = created()[0]?.headers.get("Idempotency-Key");
+  expect(key).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  failCreate = false;
+  click("发送");
+  await waitFor(() => expect(open).toHaveBeenCalled());
+  expect(created()[1]?.headers.get("Idempotency-Key")).toBe(key);
+});
+
 it("P1-05 expires pending digests individually and keeps retry keys through 429 until definitive rejection", async () => {
   const live = { idempotencyKey: "other", createdAt: Date.now() - 3000 };
   const previous = { ["a".repeat(64)]: live };
