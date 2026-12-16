@@ -120,7 +120,10 @@ def planner(output, status="completed", *, allow_material=False):
 
 @pytest.fixture
 def runtime():
-    result = MagicMock(q="sample", subjects=[], limit=5, export_gate=AsyncMock(), evidence={})
+    result = MagicMock(
+        q="sample", subjects=[], limit=5, export_gate=AsyncMock(), evidence={}, finance_context=[]
+    )
+    result.request.as_of = None
     result.request.depth = "quick"
     result.now.isoformat.return_value = "2026-10-01T00:00:00+00:00"
     result.allowed.side_effect = lambda name: name != "read_material"

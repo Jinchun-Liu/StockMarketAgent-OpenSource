@@ -12,6 +12,7 @@ from uuid import UUID
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_catalog import methods as method_catalog
 from stock_assistant.modules.research.v3_evidence import validate_bindings
+from stock_assistant.modules.research.v3_harness_finance import attach_finance
 from stock_assistant.modules.research.v3_harness_methods import CASH, REVISION
 from stock_assistant.modules.research.v3_harness_report import publish
 from stock_assistant.modules.research.v3_harness_runtime import (
@@ -72,7 +73,7 @@ class OfflineDeterministicResponsesAdapter:
         q = runtime.q
         if request.material_refs and request.source_policy != "official_disclosures_only":
             await call("read_material")
-        if request.source_policy == "attachments_only":
+        if request.source_policy == "attachments_only" or runtime.finance_context:
             return None
         if not runtime.subjects:
             runtime.gaps.append("当前范围内缺少可核验的行业或宏观资料, 请补充授权材料。")
@@ -225,7 +226,7 @@ class OfflineDeterministicResponsesAdapter:
             runtime.gaps.append("实际付款账期与信用账期变化未知。")
         if "其他调整" in q and "本期列" not in q:
             runtime.gaps.append("其他调整内部各分项构成未披露。")
-        if re.search("存货|滞销|库存", q):
+        if re.search("存货|滞销|库存|积压", q):
             runtime.gaps.append(STOCK_GAP)
         if re.search("拖欠|逾期|票据", q):
             runtime.gaps.append(GAP)
@@ -310,6 +311,8 @@ async def run_research(
     lessons: tuple[str, ...] = (),
     strategy: str = "dynamic",
     market_reader: MarketReader | None = None,
+    finance_evidence: list[v.EvidenceDrilldownV3] | None = None,
+    finance_gaps: list[str] | None = None,
 ) -> HarnessResult:
     runtime = Runtime(
         request, permissions, materials or [], before, after, checkpoint, lessons, market_reader
@@ -317,6 +320,9 @@ async def run_research(
     planner = adapter or OfflineDeterministicResponsesAdapter(strategy)
     draft = None
     await runtime.refresh()
+    if finance_evidence:
+        attach_finance(runtime, finance_evidence)
+    runtime.gaps.extend(finance_gaps or [])
     if checkpoint:
         await _restore(runtime, checkpoint)
     try:
@@ -345,6 +351,17 @@ async def run_research(
                     "redaction_reason": "原文展示权限已关闭",
                 }
             )
+    # An aggregate balance cannot establish customer delinquency or obsolete stock.
+    for topic, assertion, gap in (
+        ("receivables", "拖欠|逾期", GAP),
+        ("inventory", "滞销|积压", STOCK_GAP),
+    ):
+        if (
+            re.search(assertion, runtime.q)
+            and topic in runtime.directive.active_requested_topics
+            and gap not in runtime.gaps
+        ):
+            runtime.gaps.append(gap)
     report = publish(runtime, session_id, version, planner.model_id, planner.model_mode, draft)
     if "history-hypotheses" in runtime.permissions.enabled_plugin_ids:
         apply_lessons(report, runtime.lessons, runtime.breakdowns, runtime.q)

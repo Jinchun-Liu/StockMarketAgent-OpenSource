@@ -282,3 +282,178 @@ async def test_at18_at19_at20_responses_pairing_retry_and_export_gate(monkeypatc
         Decimal(".00025"),
         Decimal(".00025"),
     ]
+
+
+async def test_live_finance_binds_both_views_and_rejects_unsupported_free_text():
+    from stock_assistant.modules.research.finance_math import Fact
+    from stock_assistant.modules.research.v3_harness_finance import finance_evidence
+    from stock_assistant.modules.research.v3_live_report import FALLBACK
+
+    req = question("英伟达经营趋势如何", refs=("XNAS:NVDA",))
+    facts = [
+        Fact(
+            "XNAS:NVDA",
+            name,
+            Decimal(amount) * 1000000,
+            "USD",
+            datetime(2026, 2, 1).date(),
+            datetime(2026, 4, 30).date(),
+            EARLY,
+            "sec:" + name,
+        )
+        for name, amount in [
+            ("revenue", 300),
+            ("gross_profit", 100),
+            ("net_income", 20),
+            ("cfo", 0),
+        ]
+    ]
+    rows = finance_evidence(facts, EARLY)
+
+    def handler(request):
+        data = json.loads(request.content)
+        context = json.loads(data["input"][0]["content"])["finance_context"]
+        ratio = next(x for x in context if x["label"].endswith("毛利率"))
+        valid = dict(
+            section="bull_drivers",
+            category="fact",
+            plain_text="收入达到3亿美元。",
+            professional_text="2026年Q1营业收入为300百万美元。",
+            citations=["sec:revenue"],
+            calculation_id=None,
+            direction="positive",
+            alternative_explanation=None,
+        )
+        calc = dict(
+            valid,
+            section="financial_quality",
+            category="calculation",
+            plain_text="毛利率33.3%",
+            professional_text="毛利占营业收入的33.33%",
+            citations=ratio["citations"].split(","),
+            calculation_id=ratio["calculation_id"],
+        )
+        draft = dict(
+            headline="关注盈利兑现",
+            core_thesis="增长仍取决于需求。",
+            chart_intents=[],
+            gaps=["缺少股价"],
+            hypothesis_suggestions=["跟踪客户需求", "建议买入", "毛利率999%"],
+            claims=[
+                valid,
+                calc,
+                dict(valid, professional_text="收入999百万美元"),
+                dict(valid, plain_text="建议加仓"),
+                dict(valid, citations=["sec:fake"]),
+                dict(calc, citations=["sec:revenue"]),
+                dict(valid, plain_text="净利率300%"),
+                dict(valid, category="inference", alternative_explanation="另一解释999%"),
+                dict(
+                    valid,
+                    category="inference",
+                    alternative_explanation="也可能来自备货",
+                    plain_text="需求导致扩张",
+                ),
+            ],
+        )
+        return response(
+            [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(draft)}]}]
+        )
+
+    result = await run_research(
+        req,
+        PERMISSIONS,
+        session_id=uuid4(),
+        adapter=make_adapter(handler, []),
+        finance_evidence=rows,
+    )
+    report = result.report
+    assert report.summary_30s.core_answer == "增长仍取决于需求。"
+    assert report.summary_30s.metrics[0].metric_id == "sec:revenue"
+    assert FALLBACK in report.gaps and "缺少股价" in report.gaps
+    assert any(q.score == Decimal("0.0") for q in report.quality_dimensions)
+    text = report.model_dump_json()
+    assert all(x not in text for x in ["999", "加仓", "建议买入", "sec:fake", "300%"])
+    assert "跟踪客户需求" in text
+    claims = [
+        b
+        for sec in report.sections_full
+        for b in sec.plain_blocks
+        if b.claim_id.startswith("live:")
+    ]
+    assert len(claims) == 3 and any(c.category == "hypothesis" for c in claims)
+    assert claims[0].bound_numbers == [Decimal(3), Decimal(300)]
+    assert "收入达到3亿美元" in text and "2026年Q1营业收入" in text
+    offline = await run_research(req, PERMISSIONS, session_id=uuid4(), finance_evidence=rows)
+    assert offline.report.model_mode == "offline_deterministic"
+    assert "跟踪客户需求" not in offline.report.model_dump_json()
+
+
+async def test_native_search_policy_budget_and_metadata():
+    from time import monotonic
+
+    from stock_assistant.platform.llm.openai_responses import ProviderFailure, _parse_output
+    from stock_assistant.platform.llm.v3_web import HISTORICAL, permitted
+
+    allowed = PERMISSIONS.model_copy(update={"allow_governed_web": True})
+    req = question(as_of=None).model_copy(update={"source_policy": "authorized_all"})
+    assert permitted("live_astra", req, allowed)
+    assert not permitted("offline_deterministic", req, allowed)
+    for patch in (
+        {"allow_governed_web": False},
+        {"allow_external_model_export": False},
+        {"enabled_plugin_ids": []},
+    ):
+        assert not permitted("live_astra", req, allowed.model_copy(update=patch))
+    for scope in ("custom", "official_disclosures_only", "attachments_only"):
+        assert not permitted("live_astra", req.model_copy(update={"source_policy": scope}), allowed)
+    assert permitted(
+        "live_astra",
+        req.model_copy(update={"source_policy": "custom", "allowed_sources": ["governed-web"]}),
+        allowed,
+    )
+    calls = [{"type": "web_search_call", "id": "ws_1"}, {"type": "web_search_call", "id": "ws_2"}]
+    with pytest.raises(ProviderFailure):
+        _parse_output({"output": [*calls, dict(calls[0], id="ws_3")]}, [])
+
+    def handler(request):
+        payload = json.loads(request.content)
+        assert payload["max_tool_calls"] == 2 and payload["tools"] == [{"type": "web_search"}]
+        urls = [
+            "https://www.reuters.com/a?utm_source=test",
+            "https://127.0.0.1/",
+            "http://bad.org/",
+            "https://foo.local",
+            "https://user@news.org",
+            "https://news.org:123",
+            "https://xueqiu.com",
+            "https://[::1]/",
+            "https://foo.internal",
+        ]
+        annotations = [
+            dict(type="url_citation", title="行业动态", url=url, start_index=0, end_index=2)
+            for url in urls
+        ]
+        annotations.append(dict(annotations[0], end_index=30, url="https://www.sec.gov/"))
+        return response(
+            [
+                *calls,
+                {
+                    "type": "message",
+                    "content": [
+                        {"type": "output_text", "text": "背景", "annotations": annotations}
+                    ],
+                },
+            ]
+        )
+
+    events = []
+    adapter = make_adapter(handler, events)
+    runtime = Runtime(req, allowed, [], None, None, None, ())
+    old = Runtime(req.model_copy(update={"as_of": EARLY}), allowed, [], None, None, None, ())
+    assert not await adapter.collect_web(old, monotonic() + 10)
+    assert HISTORICAL in old.gaps and not events
+    rows = await adapter.collect_web(runtime, monotonic() + 10)
+    assert len(rows) == 1 and rows[0].url == "https://www.reuters.com/a"
+    assert not await adapter.collect_web(runtime, monotonic() + 10)
+    assert len(events) == 2

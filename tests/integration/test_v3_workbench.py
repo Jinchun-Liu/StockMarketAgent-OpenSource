@@ -86,7 +86,8 @@ async def browser(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Browser]:
     try:
         async with engine.begin() as conn:
             await conn.execute(CreateSchema(schema))
-            for ddl in migration["UPGRADE_STATEMENTS"]:
+            finance = runpy.run_path("infra/migrations/versions/20261217_0025_v3_finance_agent.py")
+            for ddl in (*migration["UPGRADE_STATEMENTS"], *finance["UPGRADE_STATEMENTS"]):
                 await conn.exec_driver_sql(ddl)
         service = Workbench(engine)
         monkeypatch.setattr(app.state, "db_engine", engine, raising=False)

@@ -34,7 +34,7 @@ R2_REAL_MODE = VERSIONS / "20260908_0021_real_research_mode.py"
 V3_WORKBENCH = VERSIONS / "20261215_0022_v3_research_workbench.py"
 V3_ACCESS_KEYS = VERSIONS / "20261216_0023_v3_access_keys_and_devices.py"
 V3_CONFIRMED_USAGE = VERSIONS / "20261216_0024_v3_confirmed_usage.py"
-HEAD_REVISION = "20261216_0024"
+HEAD_REVISION = "20261217_0025"
 
 INITIAL_SHA256 = "f9d260ec0e3fd08b796fd60b41387ca2cc7eea8a9aa411ba21d773d2fd6909d2"
 
@@ -98,7 +98,11 @@ def test_r0p_migration_graph_has_one_ordered_head() -> None:
     assert metadata[R2_REAL_MODE] == ("20260908_0021", "20260905_0020")
     assert metadata[V3_WORKBENCH] == ("20261215_0022", "20260908_0021")
     assert metadata[V3_ACCESS_KEYS] == ("20261216_0023", "20261215_0022")
-    assert metadata[V3_CONFIRMED_USAGE] == (HEAD_REVISION, "20261216_0023")
+    assert metadata[V3_CONFIRMED_USAGE] == ("20261216_0024", "20261216_0023")
+    assert metadata[VERSIONS / "20261217_0025_v3_finance_agent.py"] == (
+        HEAD_REVISION,
+        "20261216_0024",
+    )
 
 
 @pytest.mark.contract

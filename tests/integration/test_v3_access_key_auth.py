@@ -127,6 +127,7 @@ async def auth(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Auth]:
             for migration in (
                 "20261215_0022_v3_research_workbench.py",
                 "20261216_0023_v3_access_keys_and_devices.py",
+                "20261217_0025_v3_finance_agent.py",
             ):
                 ddl = runpy.run_path("infra/migrations/versions/" + migration)
                 for statement in ddl["UPGRADE_STATEMENTS"]:

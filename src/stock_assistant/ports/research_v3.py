@@ -2,12 +2,20 @@
 
 from typing import Protocol
 
+from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
 
 
 class ResearchWorkbenchV3Port(Protocol):
     """Calls carry authenticated context. Mutations replay by owner, key and payload."""
 
+    async def analyses(self, request: v.ResearchCallV3[f.AnalysisQueryV3]) -> f.AnalysisPageV3: ...
+    async def analysis_preview(
+        self, request: v.ResearchCallV3[f.PreviewQueryV3]
+    ) -> f.AnalysisPageV3: ...
+    async def calibration(
+        self, request: v.ResearchCallV3[v.HypothesisQueryV3]
+    ) -> f.AnalysisPageV3: ...
     async def bootstrap(
         self, request: v.ResearchCallV3[v.V3Contract]
     ) -> v.WorkbenchBootstrapV3: ...

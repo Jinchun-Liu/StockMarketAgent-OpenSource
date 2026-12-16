@@ -1365,6 +1365,7 @@ class ResearchCallV3[Payload](V3Contract):
     correlation_id: UUID
     idempotency_key: Ref | None = None
     payload: Payload
+    lab_binding_id: UUID | None = None
 
 
 class PageQueryV3(V3Contract):
@@ -1394,6 +1395,7 @@ class ReportQueryV3(SessionQueryV3):
 
 
 class EvidenceQueryV3(SessionQueryV3):
+    version: PositiveInt | None = None
     evidence_id: Ref
 
 
@@ -1411,6 +1413,7 @@ class SessionDeleteQueryV3(SessionQueryV3):
 
 
 class HypothesisQueryV3(PageQueryV3):
+    cohort: DataAuthenticityLabelV3 = "synthetic_demo"
     view: HypothesisViewStatusV3 | None = None
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import resource
 import sys
 
 from pypdf import PdfReader
@@ -46,6 +45,10 @@ def extract_pdf_text(content: bytes) -> str:
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        return 2
+    import resource
+
     resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))

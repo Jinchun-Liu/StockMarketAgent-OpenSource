@@ -85,6 +85,14 @@ def fingerprint(payload: v.V3Contract) -> str:
     ).hexdigest()
 
 
+def request_hash(request: v.ResearchCallV3[Any]) -> str:
+    if request.lab_binding_id:
+        return hashlib.sha256(
+            f"create:lab.v1:{request.lab_binding_id}:{fingerprint(request.payload)}".encode()
+        ).hexdigest()
+    return fingerprint(request.payload)
+
+
 async def replay[T: v.V3Contract](
     db: AsyncConnection, request: v.ResearchCallV3[Any], cls: type[T]
 ) -> T | None:
@@ -103,7 +111,7 @@ async def replay[T: v.V3Contract](
     )
     if matches:
         receipt = matches[0]["payload_json"]
-        if receipt["hash"] != fingerprint(request.payload) or receipt["class"] != cls.__name__:
+        if receipt["hash"] != request_hash(request) or receipt["class"] != cls.__name__:
             raise ApplicationError(ErrorCode.IDEMPOTENCY_MISMATCH, "Idempotency key already used")
         return cls.model_validate(receipt["result"])
     return None
@@ -124,7 +132,7 @@ async def receipt[T: v.V3Contract](
         key=request.idempotency_key,
         payload=json.dumps(
             {
-                "hash": fingerprint(request.payload),
+                "hash": request_hash(request),
                 "class": type(result).__name__,
                 "result": result.model_dump(mode="json"),
             }

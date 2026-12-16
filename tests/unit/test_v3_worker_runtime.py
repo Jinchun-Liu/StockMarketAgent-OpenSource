@@ -15,6 +15,14 @@ from stock_assistant.platform.llm.openai_responses import OpenAIResponsesAdapter
 CUTOFF = datetime(2026, 10, 29, 7, tzinfo=UTC)
 
 
+@pytest.fixture(autouse=True)
+def sealed_worker_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def frozen(engine, lease, *args):
+        return lease, [], [], []
+
+    monkeypatch.setattr("stock_assistant.platform.db.v3_acquisition.freeze", frozen)
+
+
 def _lease(live: bool = False) -> worker.Lease:
     permissions = v.V3PermissionSet(
         schema_version="3.0",

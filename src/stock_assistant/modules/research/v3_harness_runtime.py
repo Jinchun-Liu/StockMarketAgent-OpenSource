@@ -12,7 +12,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.contracts.behavior import BehaviorPressureSnapshotV1_0
@@ -75,12 +75,47 @@ class Call(Strict):
 
 
 class DraftClaim(Strict):
-    text: str
+    def __init__(self, **data: object) -> None:
+        # The fixed-flow evaluator still constructs the v3.0 text-only shape.
+        super().__init__(**data)
+
+    section: Literal[
+        "thesis",
+        "bull_drivers",
+        "bear_risks",
+        "financial_quality",
+        "valuation_boundary",
+        "catalysts",
+    ]
+    category: Literal["fact", "calculation", "inference", "hypothesis", "unknown"]
+    plain_text: str
+    professional_text: str
+    direction: Literal["positive", "negative", "neutral", "mixed", "unknown"]
+    alternative_explanation: str | None
     citations: list[str]
     calculation_id: str | None
 
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_claim(cls, data: object) -> object:
+        if isinstance(data, dict) and "text" in data and "plain_text" not in data:
+            fields = data.copy()
+            value = fields.pop("text")
+            return {
+                "section": "financial_quality",
+                "category": "calculation" if data.get("calculation_id") else "fact",
+                "plain_text": value,
+                "professional_text": value,
+                "direction": "unknown",
+                "alternative_explanation": None,
+                **fields,
+            }
+        return data
+
 
 class ReportDraft(Strict):
+    headline: str = ""
+    core_thesis: str = ""
     claims: list[DraftClaim]
     chart_intents: list[v.ChartKindV3]
     gaps: list[str]
@@ -135,6 +170,7 @@ class Runtime:
         lessons: tuple[str, ...],
         market_reader: MarketReader | None = None,
     ) -> None:
+        self.finance_context: list[dict[str, str]] = []
         self.market_reader = market_reader
         self.market: BehaviorPressureSnapshotV1_0 | None = None
         self.period_focus: str | None = None
@@ -221,6 +257,12 @@ class Runtime:
     def allowed(self, name: str) -> bool:
         if name == "load_method":
             return True
+        if (
+            self.finance_context or any(s.startswith(("XNAS:", "XNYS:")) for s in self.subjects)
+        ) and name != "read_material":
+            # The new sources are sealed before planning. Never backfill a real
+            # issuer with facts from the demonstration corpus.
+            return False
         plugin = PLUGINS[name]
         if plugin not in self.permissions.enabled_plugin_ids:
             return False
@@ -259,7 +301,8 @@ class Runtime:
     async def export_gate(self) -> None:
         await self.refresh()
         if (
-            not self.permissions.allow_external_model_export
+            not self.in_scope()
+            or not self.permissions.allow_external_model_export
             or "behavior-pressure" in self.sources
             or (
                 self.request.material_refs
@@ -326,6 +369,18 @@ class Runtime:
         )
 
     def in_scope(self) -> bool:
+        for ref in self.evidence:
+            if (
+                ref.startswith("sec:")
+                and "filings-disclosures" not in self.permissions.enabled_plugin_ids
+            ):
+                return False
+            if ref.startswith("web:") and not (
+                self.permissions.allow_governed_web
+                and self.permissions.allow_external_model_export
+                and "governed-web" in self.permissions.enabled_plugin_ids
+            ):
+                return False
         if self.market and not self.allowed("get_market_snapshot"):
             return False
         if self.narrow_focus:

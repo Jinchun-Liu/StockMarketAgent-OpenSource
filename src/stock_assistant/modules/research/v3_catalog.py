@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -286,7 +289,35 @@ def _hints(query: ResolveQueryV3) -> list[PeriodAndUnitHintV3]:
     return hints
 
 
-def resolve(query: ResolveQueryV3) -> InputResolutionResultV3:
+@dataclass(frozen=True)
+class Issuer:
+    ref: str
+    cik: str
+    aliases: tuple[str, ...]
+    known_at: datetime
+    valid_until: datetime | None = None
+
+
+SEEDS = tuple(
+    Issuer(ref, cik, aliases, datetime(2026, 12, 16, tzinfo=UTC))
+    for ref, cik, aliases in [
+        ("XNAS:NVDA", "0001045810", ("英伟达", "辉达", "NVIDIA")),
+        ("XNAS:AMD", "0000002488", ("超威半导体", "Advanced Micro Devices")),
+        ("XNAS:INTC", "0000050863", ("英特尔", "Intel")),
+        ("XNAS:AAPL", "0000320193", ("苹果", "Apple")),
+        ("XNAS:MSFT", "0000789019", ("微软", "Microsoft")),
+        ("XNAS:GOOGL", "0001652044", ("谷歌", "Alphabet", "Google Class A")),
+        ("XNAS:AMZN", "0001018724", ("亚马逊", "Amazon")),
+        ("XNAS:META", "0001326801", ("脸书", "Meta Platforms", "Facebook")),
+        ("XNAS:TSLA", "0001318605", ("特斯拉", "Tesla")),
+        ("XNAS:AVGO", "0001730168", ("博通", "Broadcom")),
+        ("XNYS:ORCL", "0001341439", ("甲骨文", "Oracle")),
+        ("XNYS:TSM", "0001046179", ("台积电", "Taiwan Semiconductor Manufacturing", "TSM ADR")),
+    ]
+)
+
+
+def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResolutionResultV3:
     # Fixture identities are public metadata. Never expose financial cells during resolution.
     candidates: dict[str, InstrumentResolveCandidateV3] = {}
     normalized = query.q.casefold()
@@ -322,11 +353,43 @@ def resolve(query: ResolveQueryV3) -> InputResolutionResultV3:
                 matched_alias=keyword,
                 data_authenticity="synthetic_demo",
             )
+    phrase = unicodedata.normalize("NFKC", query.q).casefold().strip()
+    fuzzy = False
+    for issuer in (*SEEDS, *extra):
+        if issuer.known_at > query.as_of or (
+            issuer.valid_until and issuer.valid_until <= query.as_of
+        ):
+            continue
+        code = issuer.ref.split(":")[1]
+        exact = re.search(r"(?<![a-z0-9.])" + re.escape(code.casefold()) + r"(?![a-z0-9.])", phrase)
+        matched = next(
+            (a for a in sorted(issuer.aliases, key=len, reverse=True) if a.casefold() in phrase),
+            None,
+        )
+        if not exact and not matched:
+            if len(phrase) < 3 or not any(a.casefold().startswith(phrase) for a in issuer.aliases):
+                continue
+            fuzzy = True
+        candidates.setdefault(
+            issuer.ref,
+            InstrumentResolveCandidateV3(
+                schema_version="3.0",
+                ref=issuer.ref,
+                display_name=issuer.aliases[0],
+                ticker=issuer.ref,
+                kind="instrument",
+                matched_alias=code if exact else matched or phrase,
+                data_authenticity="dev_only_unverified",
+            ),
+        )
     hints = _hints(query)
     return InputResolutionResultV3(
         schema_version="3.0",
         as_of=query.as_of,
         candidates=list(candidates.values()),
         hints=hints,
-        needs_confirmation=len(candidates) > 1 or len({h.unit for h in hints if h.unit}) > 1,
+        needs_confirmation=fuzzy
+        or "XNYS:TSM" in candidates
+        or len(candidates) > 1
+        or len({h.unit for h in hints if h.unit}) > 1,
     )

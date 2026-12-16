@@ -396,6 +396,337 @@
         "title": "AdminKeyOperationResultV3",
         "type": "object"
       },
+      "AnalysisPageV3": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "calculation_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calculation Id"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/LabColumnV3"
+            },
+            "maxItems": 64,
+            "title": "Columns",
+            "type": "array"
+          },
+          "data_authenticity": {
+            "enum": [
+              "licensed_real",
+              "synthetic_demo",
+              "dev_only_unverified"
+            ],
+            "title": "Data Authenticity",
+            "type": "string"
+          },
+          "formula": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula"
+          },
+          "gaps": {
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Gaps",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "lab_binding_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lab Binding Id"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketSeriesV3"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "material_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Id"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/MetricSeriesV3"
+            },
+            "maxItems": 48,
+            "title": "Series",
+            "type": "array"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisSourceV3"
+            },
+            "maxItems": 512,
+            "title": "Sources",
+            "type": "array"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/StatSummaryV3"
+            },
+            "maxItems": 16,
+            "title": "Stats",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Tables",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "view": {
+            "$ref": "#/components/schemas/AnalysisViewV3"
+          }
+        },
+        "required": [
+          "schema_version",
+          "view",
+          "session_id",
+          "version",
+          "material_id",
+          "lab_binding_id",
+          "as_of",
+          "data_authenticity",
+          "status",
+          "series",
+          "market",
+          "stats",
+          "sources",
+          "tables",
+          "columns",
+          "calculation_id",
+          "formula",
+          "gaps",
+          "has_more",
+          "next_cursor"
+        ],
+        "title": "AnalysisPageV3",
+        "type": "object"
+      },
+      "AnalysisSourceV3": {
+        "additionalProperties": false,
+        "properties": {
+          "disclosed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disclosed At"
+          },
+          "evidence_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "official_filing",
+              "governed_web",
+              "user_material",
+              "synthetic_demo",
+              "market_data",
+              "hypothesis_review"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "known_at": {
+            "format": "date-time",
+            "title": "Known At",
+            "type": "string"
+          },
+          "locator": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Locator",
+            "type": "string"
+          },
+          "retrieved_at": {
+            "format": "date-time",
+            "title": "Retrieved At",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "source_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "pattern": "^https://",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "schema_version",
+          "evidence_id",
+          "source_id",
+          "kind",
+          "title",
+          "url",
+          "locator",
+          "disclosed_at",
+          "retrieved_at",
+          "known_at"
+        ],
+        "title": "AnalysisSourceV3",
+        "type": "object"
+      },
+      "AnalysisViewV3": {
+        "enum": [
+          "overview",
+          "memo",
+          "fundamentals",
+          "market",
+          "peers",
+          "lab",
+          "trace",
+          "calibration"
+        ],
+        "title": "AnalysisViewV3",
+        "type": "string"
+      },
       "ApiResponse_ActiveTargetState_": {
         "additionalProperties": false,
         "properties": {
@@ -428,6 +759,23 @@
           "meta"
         ],
         "title": "ApiResponse[AdminKeyOperationResultV3]",
+        "type": "object"
+      },
+      "ApiResponse_AnalysisPageV3_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AnalysisPageV3"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ApiResponse[AnalysisPageV3]",
         "type": "object"
       },
       "ApiResponse_Annotated_Union_EventEvidenceView__EventEvidenceViewV1_1__EventEvidenceViewV1_2___FieldInfo_annotation_NoneType__required_True__discriminator__schema_version____": {
@@ -6104,6 +6452,200 @@
         "title": "InterpretationStatus",
         "type": "string"
       },
+      "LabColumnV3": {
+        "additionalProperties": false,
+        "properties": {
+          "column_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Column Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Label",
+            "type": "string"
+          },
+          "multiplier": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "title": "Multiplier",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "ignore",
+              "date",
+              "category",
+              "value",
+              "open",
+              "high",
+              "low",
+              "close",
+              "volume"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "schema_version",
+          "column_id",
+          "label",
+          "role",
+          "unit",
+          "multiplier"
+        ],
+        "title": "LabColumnV3",
+        "type": "object"
+      },
+      "LabPreviewV3": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "raw",
+                  "split"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/LabColumnV3"
+            },
+            "maxItems": 64,
+            "title": "Columns",
+            "type": "array"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "date_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "iso",
+                  "ymd",
+                  "mdy",
+                  "dmy",
+                  "excel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Format"
+          },
+          "mode": {
+            "enum": [
+              "inspect",
+              "confirm"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "subject_ref": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Ref"
+          },
+          "table_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Id"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "schema_version",
+          "mode",
+          "table_id",
+          "columns",
+          "subject_ref",
+          "currency",
+          "timezone",
+          "date_format",
+          "adjustment"
+        ],
+        "title": "LabPreviewV3",
+        "type": "object"
+      },
       "LessonCandidateV3": {
         "additionalProperties": false,
         "properties": {
@@ -6355,6 +6897,87 @@
           "confidence"
         ],
         "title": "LowConfidenceExtractWarningV3",
+        "type": "object"
+      },
+      "MarketSeriesV3": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustment": {
+            "enum": [
+              "raw",
+              "split"
+            ],
+            "title": "Adjustment",
+            "type": "string"
+          },
+          "adjustment_version": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Adjustment Version",
+            "type": "string"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/PriceBarV3"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Bars",
+            "type": "array"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "interval": {
+            "enum": [
+              "day",
+              "week"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "source_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "subject_ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Subject Ref",
+            "type": "string"
+          },
+          "timezone": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "subject_ref",
+          "source_id",
+          "currency",
+          "timezone",
+          "interval",
+          "adjustment",
+          "adjustment_version",
+          "bars"
+        ],
+        "title": "MarketSeriesV3",
         "type": "object"
       },
       "MarketStructureDimension": {
@@ -7120,6 +7743,104 @@
           "schema_version"
         ],
         "title": "MethodPreferencesV3",
+        "type": "object"
+      },
+      "MetricSeriesV3": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Label",
+            "type": "string"
+          },
+          "metric_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "panel_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Panel Id",
+            "type": "string"
+          },
+          "plot": {
+            "enum": [
+              "spark",
+              "line",
+              "bar",
+              "waterfall",
+              "donut",
+              "treemap",
+              "scatter",
+              "radar",
+              "heatmap",
+              "histogram",
+              "boxplot",
+              "area",
+              "ma",
+              "table"
+            ],
+            "title": "Plot",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ChartDataPointV3"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Points",
+            "type": "array"
+          },
+          "role": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Role",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "subject_ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Subject Ref",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Unit",
+            "type": "string"
+          },
+          "window": {
+            "$ref": "#/components/schemas/WindowV3"
+          }
+        },
+        "required": [
+          "schema_version",
+          "panel_id",
+          "subject_ref",
+          "metric_id",
+          "label",
+          "unit",
+          "window",
+          "plot",
+          "role",
+          "points"
+        ],
+        "title": "MetricSeriesV3",
         "type": "object"
       },
       "ModelInterpretation": {
@@ -8315,6 +9036,101 @@
         ],
         "title": "PressureMode",
         "type": "string"
+      },
+      "PriceBarV3": {
+        "additionalProperties": false,
+        "properties": {
+          "calculation_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Calculation Id",
+            "type": "string"
+          },
+          "close": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "title": "Close",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "event_ids": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Event Ids",
+            "type": "array"
+          },
+          "evidence_ids": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "high": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "title": "High",
+            "type": "string"
+          },
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "boolean"
+          },
+          "known_at": {
+            "format": "date-time",
+            "title": "Known At",
+            "type": "string"
+          },
+          "low": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "title": "Low",
+            "type": "string"
+          },
+          "open": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "title": "Open",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "volume": {
+            "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$",
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "day",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume",
+          "known_at",
+          "calculation_id",
+          "evidence_ids",
+          "event_ids",
+          "incomplete"
+        ],
+        "title": "PriceBarV3",
+        "type": "object"
       },
       "ProblemDetails": {
         "additionalProperties": false,
@@ -14693,6 +15509,39 @@
         "title": "SourceRuntimeModeV1_2",
         "type": "string"
       },
+      "StatSummaryV3": {
+        "additionalProperties": false,
+        "properties": {
+          "column_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Column Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChartDataPointV3"
+            },
+            "maxItems": 8,
+            "minItems": 8,
+            "title": "Items",
+            "type": "array"
+          },
+          "schema_version": {
+            "const": "3.1",
+            "title": "Schema Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "column_id",
+          "items"
+        ],
+        "title": "StatSummaryV3",
+        "type": "object"
+      },
       "StorageDeduplicationLedgerV3": {
         "additionalProperties": false,
         "properties": {
@@ -15448,6 +16297,19 @@
         ],
         "title": "VersionDiffItemV3",
         "type": "object"
+      },
+      "WindowV3": {
+        "enum": [
+          "fy",
+          "quarter",
+          "ytd",
+          "ttm",
+          "day",
+          "week",
+          "sample"
+        ],
+        "title": "WindowV3",
+        "type": "string"
       },
       "WorkbenchBootstrapV3": {
         "additionalProperties": false,
@@ -27114,6 +27976,21 @@
               ],
               "title": "View"
             }
+          },
+          {
+            "in": "query",
+            "name": "cohort",
+            "required": false,
+            "schema": {
+              "default": "synthetic_demo",
+              "enum": [
+                "licensed_real",
+                "synthetic_demo",
+                "dev_only_unverified"
+              ],
+              "title": "Cohort",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -27122,6 +27999,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_HypothesisPageV3_"
+                }
+              },
+              "application/vnd.stockassistant.calibration.v3.1+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AnalysisPageV3_"
                 }
               }
             },
@@ -28963,6 +29845,149 @@
         ]
       }
     },
+    "/api/v3/materials/{material_id}/analysis-preview": {
+      "post": {
+        "operationId": "analysis_preview_api_v3_materials__material_id__analysis_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabPreviewV3"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AnalysisPageV3_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED / RIGHTS_BLOCKED"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR / UNPROCESSABLE"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "DEPENDENCY_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "V3Bearer": []
+          },
+          {
+            "V3WorkbenchCookie": []
+          }
+        ],
+        "summary": "Analysis Preview",
+        "tags": [
+          "research-v3"
+        ]
+      }
+    },
     "/api/v3/methods": {
       "get": {
         "operationId": "methods_api_v3_methods_get",
@@ -29611,6 +30636,23 @@
         "operationId": "create_session_api_v3_research_sessions_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "lab_binding_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lab Binding Id"
+            }
+          },
+          {
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -29743,6 +30785,23 @@
       "post": {
         "operationId": "preflight_api_v3_research_sessions_preflight_post",
         "parameters": [
+          {
+            "in": "query",
+            "name": "lab_binding_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lab Binding Id"
+            }
+          },
           {
             "in": "header",
             "name": "Idempotency-Key",
@@ -30431,6 +31490,23 @@
               "pattern": "\\S",
               "title": "Evidence Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],
@@ -31235,6 +32311,199 @@
           }
         ],
         "summary": "Report",
+        "tags": [
+          "research-v3"
+        ]
+      }
+    },
+    "/api/v3/research-sessions/{session_id}/results/{version}/analyses": {
+      "get": {
+        "operationId": "analyses_api_v3_research_sessions__session_id__results__version__analyses_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AnalysisViewV3"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WindowV3"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Window"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AnalysisPageV3_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "UNAUTHENTICATED"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "PERMISSION_DENIED / RIGHTS_BLOCKED"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "NOT_FOUND"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "PAYLOAD_TOO_LARGE"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "VALIDATION_ERROR / UNPROCESSABLE"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "DEPENDENCY_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "V3Bearer": []
+          },
+          {
+            "V3WorkbenchCookie": []
+          }
+        ],
+        "summary": "Analyses",
         "tags": [
           "research-v3"
         ]

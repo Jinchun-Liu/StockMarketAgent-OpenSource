@@ -30,6 +30,7 @@ from stock_assistant.platform.db.v3_access import (
     require,
     session_access,
 )
+from stock_assistant.platform.db.v3_finance import Finance, check_binding
 from stock_assistant.platform.db.v3_history import History
 from stock_assistant.platform.db.v3_inputs import Inputs, load_materials
 from stock_assistant.platform.db.v3_transactions import (
@@ -166,7 +167,7 @@ def answer(report: v.ReportVersionV3, p: v.FollowUpQuestionRequestV3) -> v.Follo
     )
 
 
-class Workbench(History, Inputs):
+class Workbench(History, Inputs, Finance):
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
         self.repo = configured_repository(engine)
@@ -208,6 +209,12 @@ class Workbench(History, Inputs):
         self, request: v.ResearchCallV3[v.ResolveQueryV3]
     ) -> v.InputResolutionResultV3:
         require(request.principal.permissions, "instrument-directory")
+        from stock_assistant.platform.sources.sec_edgar import SecEdgar
+
+        extra = await SecEdgar(self.engine).directory(request.payload.as_of)
+        result = v3_catalog.resolve(request.payload, extra)
+        if any(c.ref.startswith(("XNAS:", "XNYS:")) for c in result.candidates):
+            return result
         return resolve_input(request.payload.q, request.payload.as_of)
 
     async def methods(self, request: v.ResearchCallV3[v.V3Contract]) -> v.MethodCatalogV3:
@@ -301,9 +308,13 @@ class Workbench(History, Inputs):
     async def preflight(
         self, request: v.ResearchCallV3[v.ResearchRequestCreateV3]
     ) -> v.ResearchPreflightResultV3:
-        return v3_workbench.preflight(
-            await self._resolve_template(request.principal.actor_id, request.payload)
-        )
+        body = await self._resolve_template(request.principal.actor_id, request.payload)
+        if request.lab_binding_id:
+            actor = await current(self.engine, request.principal)
+            require(actor.permissions, "material-reader")
+            async with self.engine.connect() as db:
+                await check_binding(db, actor.actor_id, request.lab_binding_id, body)
+        return v3_workbench.preflight(body)
 
     async def create_session(
         self, request: v.ResearchCallV3[v.ResearchRequestCreateV3]
@@ -327,7 +338,22 @@ class Workbench(History, Inputs):
             and body.source_policy != "attachments_only"
             and "instrument-directory" in actor.permissions.enabled_plugin_ids
         ):
-            body.subjects = subjects(body.question, body)
+            resolution = await self.resolve(
+                call(
+                    request,
+                    v.ResolveQueryV3(
+                        schema_version="3.0", q=body.question, as_of=body.as_of or utc_now()
+                    ),
+                )
+            )
+            if resolution.needs_confirmation and resolution.candidates:
+                raise ApplicationError(ErrorCode.CONFLICT, "CONFIRM_SUBJECTS")
+            body.subjects = [
+                v.ResearchSubjectRefV3(
+                    schema_version="3.0", ref=c.ref, display_name=c.display_name, kind=c.kind
+                )
+                for c in resolution.candidates
+            ]
         return await self.repo.enqueue(
             request.model_copy(update={"principal": actor, "payload": body})
         )

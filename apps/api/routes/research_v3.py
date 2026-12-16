@@ -27,6 +27,7 @@ from apps.api.v3_identity import (
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.common.time import utc_now
 from stock_assistant.config import get_settings
+from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.contracts.api import ApiResponse, ResponseMeta
 from stock_assistant.modules.research import v3_catalog
@@ -72,6 +73,11 @@ def install_problem_schema(application: FastAPI) -> None:
     def openapi() -> dict[str, Any]:
         document = original()
         document["components"]["schemas"]["ProblemDetails"] = PROBLEM_DETAILS_SCHEMA
+        paths = document["paths"]
+        listing = paths["/api/v3/hypotheses"]["get"]["responses"]["200"]["content"]
+        listing[CALIBRATION] = paths[
+            "/api/v3/research-sessions/{session_id}/results/{version}/analyses"
+        ]["get"]["responses"]["200"]["content"]["application/json"]
         return document
 
     application.openapi = openapi  # type: ignore[method-assign]
@@ -90,8 +96,12 @@ def _service(request: Request) -> ResearchWorkbenchV3Port:
     return service
 
 
-def _call[T: v.V3Contract](
-    request: Request, principal: v.V3PersonaSummary, payload: T, key: str | None = None
+def _call[T](
+    request: Request,
+    principal: v.V3PersonaSummary,
+    payload: T,
+    key: str | None = None,
+    binding: UUID | None = None,
 ) -> v.ResearchCallV3[T]:
     request_id, correlation_id = request_ids(request)
     return v.ResearchCallV3(
@@ -100,6 +110,7 @@ def _call[T: v.V3Contract](
         request_id=request_id,
         correlation_id=correlation_id,
         idempotency_key=key,
+        lab_binding_id=binding,
         payload=payload,
     )
 
@@ -453,11 +464,16 @@ async def preflight(
     principal: V3PrincipalDependency,
     idempotency_key: IdempotencyKey,
     body: v.ResearchRequestCreateV3,
+    lab_binding_id: UUID | None = None,
 ) -> ApiResponse[v.ResearchPreflightResultV3]:
     if getattr(request.app.state, "research_v3", None) is None:
+        if lab_binding_id:
+            raise ApplicationError(ErrorCode.DEPENDENCY_UNAVAILABLE, "BINDING_STORE_REQUIRED")
         data = check_conflicts(body)
         return _response(request, data, body.as_of)
-    data = await _service(request).preflight(_call(request, principal, body, idempotency_key))
+    data = await _service(request).preflight(
+        _call(request, principal, body, idempotency_key, lab_binding_id)
+    )
     return _response(request, data, body.as_of)
 
 
@@ -469,9 +485,12 @@ async def create_session(
     principal: V3PrincipalDependency,
     idempotency_key: IdempotencyKey,
     body: v.ResearchRequestCreateV3,
+    lab_binding_id: UUID | None = None,
 ) -> ApiResponse[v.ResearchSessionAcceptedV3]:
     body = resolved_request(body)
-    data = await _service(request).create_session(_call(request, principal, body, idempotency_key))
+    data = await _service(request).create_session(
+        _call(request, principal, body, idempotency_key, lab_binding_id)
+    )
     return _response(request, data, body.as_of)
 
 
@@ -547,10 +566,12 @@ async def operate_session(
 )
 async def report(
     request: Request,
+    response: Response,
     principal: V3PrincipalDependency,
     session_id: UUID,
     version: PositiveInt | Literal["latest"],
 ) -> ApiResponse[v.ReportVersionV3]:
+    response.headers["Cache-Control"] = "private, no-store"
     payload = v.ReportQueryV3(schema_version="3.0", session_id=session_id, version=version)
     data = await _service(request).report(_call(request, principal, payload))
     return _response(request, data, data.as_of)
@@ -561,10 +582,16 @@ async def report(
     response_model=ApiResponse[v.EvidenceDrilldownV3],
 )
 async def evidence(
-    request: Request, principal: V3PrincipalDependency, session_id: UUID, evidence_id: v.Ref
+    request: Request,
+    principal: V3PrincipalDependency,
+    session_id: UUID,
+    evidence_id: v.Ref,
+    response: Response,
+    version: PositiveInt | None = None,
 ) -> ApiResponse[v.EvidenceDrilldownV3]:
+    response.headers["Cache-Control"] = "private, no-store"
     payload = v.EvidenceQueryV3(
-        schema_version="3.0", session_id=session_id, evidence_id=evidence_id
+        version=version, schema_version="3.0", session_id=session_id, evidence_id=evidence_id
     )
     data = await _service(request).evidence(_call(request, principal, payload))
     if data.evidence_id != evidence_id:
@@ -673,14 +700,34 @@ async def create_hypothesis(
     return _response(request, data)
 
 
+CALIBRATION = "application/vnd.stockassistant.calibration.v3.1+json"
+
+
 @router.get("/hypotheses", response_model=ApiResponse[v.HypothesisPageV3])
 async def list_hypotheses(
     request: Request,
+    response: Response,
     principal: V3PrincipalDependency,
     cursor: v.Ref | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     view: v.HypothesisViewStatusV3 | None = None,
-) -> ApiResponse[v.HypothesisPageV3]:
+    cohort: v.DataAuthenticityLabelV3 = "synthetic_demo",
+) -> ApiResponse[v.HypothesisPageV3] | Response:
+    response.headers["Vary"] = "Accept"
+    if any(
+        item.strip().split(";")[0].lower() == CALIBRATION
+        and "q=0" not in item.replace(" ", "").split(";")[1:]
+        for item in request.headers.get("accept", "").split(",")
+    ):
+        if cursor or "limit" in request.query_params:
+            raise ApplicationError(ErrorCode.VALIDATION_ERROR, "CALIBRATION_NOT_PAGED")
+        query = v.HypothesisQueryV3(schema_version="3.0", view=view, cohort=cohort)
+        page = await _service(request).calibration(_call(request, principal, query))
+        return Response(
+            _response(request, page, page.as_of).model_dump_json(),
+            media_type=CALIBRATION,
+            headers={"Vary": "Accept", "Cache-Control": "private, no-store"},
+        )
     payload = v.HypothesisQueryV3(schema_version="3.0", cursor=cursor, limit=limit, view=view)
     data = await _service(request).list_hypotheses(_call(request, principal, payload))
     return _response(request, data)
@@ -825,3 +872,57 @@ async def delete_session(
         _call(request, principal, payload, idempotency_key)
     )
     return _response(request, data)
+
+
+@router.get(
+    "/research-sessions/{session_id}/results/{version}/analyses",
+    response_model=ApiResponse[f.AnalysisPageV3],
+)
+async def analyses(
+    request: Request,
+    response: Response,
+    principal: V3PrincipalDependency,
+    session_id: UUID,
+    version: PositiveInt,
+    view: f.AnalysisViewV3,
+    window: f.WindowV3 | None = None,
+    ref: v.Ref | None = None,
+    cursor: f.CursorV3 | None = None,
+) -> ApiResponse[f.AnalysisPageV3]:
+    query = f.AnalysisQueryV3(
+        schema_version="3.1",
+        session_id=session_id,
+        version=version,
+        view=view,
+        window=window,
+        ref=ref,
+        cursor=cursor,
+    )
+    try:
+        query.normalized_window()
+    except ValueError as exc:
+        raise ApplicationError(ErrorCode.VALIDATION_ERROR, "INVALID_ANALYSIS_SCOPE") from exc
+    data = await _service(request).analyses(_call(request, principal, query))
+    if data.session_id != session_id or data.version != version or data.view != view:
+        raise ApplicationError(ErrorCode.NOT_FOUND, "ANALYSIS_NOT_FOUND")
+    response.headers["Cache-Control"] = "private, no-store"
+    return _response(request, data, data.as_of)
+
+
+@router.post(
+    "/materials/{material_id}/analysis-preview", response_model=ApiResponse[f.AnalysisPageV3]
+)
+async def analysis_preview(
+    request: Request,
+    response: Response,
+    principal: V3PrincipalDependency,
+    material_id: UUID,
+    idempotency_key: IdempotencyKey,
+    body: f.LabPreviewV3,
+) -> ApiResponse[f.AnalysisPageV3]:
+    query = f.PreviewQueryV3(schema_version="3.1", material_id=material_id, body=body)
+    data = await _service(request).analysis_preview(
+        _call(request, principal, query, idempotency_key)
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return _response(request, data, data.as_of)

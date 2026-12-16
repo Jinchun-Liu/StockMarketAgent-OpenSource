@@ -594,3 +594,67 @@ sources:
       training_allowed: false
       redistribution_allowed: false
       retention_days: 0
+
+  - id: sec-edgar
+    name: SEC EDGAR
+    tier: regulator
+    authority: 0.95
+    enabled: true
+    capabilities: [official_filing]
+    dev_live:
+      capability: research.official_filing
+      provider: sec-edgar
+      access_channel: official_http
+      runtime_mode: dev_live
+      release_tier: dev_only
+      rights_status: unverified
+      adapter_name: official_filing
+      canonical_url: https://data.sec.gov/
+      allowed_hosts: [data.sec.gov]
+    data_rights:
+      owner: SEC EDGAR
+      official_url: https://data.sec.gov/
+      access_method: private_research_api
+      license_id: pending-r7-review
+      expiry: null
+      quota: bounded
+      cache_allowed: allowlisted_metadata_only
+      fulltext_allowed: false
+      embedding_allowed: false
+      training_allowed: false
+      redistribution_allowed: false
+      retention_days: 30
+      permitted_operations: [fetch, retain, display, non_display, summary, ai_use]
+      permitted_uses: [noncommercial_private_research_preview]
+
+  - id: governed-web
+    name: Responses Web Search
+    tier: development_only
+    authority: 0.0
+    enabled: true
+    capabilities: [governed_web]
+    dev_live:
+      capability: research.governed_web
+      provider: governed-web
+      access_channel: official_http
+      runtime_mode: dev_live
+      release_tier: dev_only
+      rights_status: unverified
+      adapter_name: governed_web
+      canonical_url: https://api.openai.com/
+      allowed_hosts: [api.openai.com]
+    data_rights:
+      owner: Responses Web Search
+      official_url: https://api.openai.com/
+      access_method: private_research_api
+      license_id: pending-r7-review
+      expiry: null
+      quota: bounded
+      cache_allowed: allowlisted_metadata_only
+      fulltext_allowed: false
+      embedding_allowed: false
+      training_allowed: false
+      redistribution_allowed: false
+      retention_days: 30
+      permitted_operations: [fetch, retain, display, non_display, summary, ai_use]
+      permitted_uses: [noncommercial_private_research_preview]

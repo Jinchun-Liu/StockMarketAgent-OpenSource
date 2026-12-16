@@ -19,6 +19,7 @@ from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_harness import run_research
 from stock_assistant.platform.db.research_v3 import Lease, PostgresResearchV3, StaleLease
+from stock_assistant.platform.db.v3_service import Workbench
 from stock_assistant.platform.db.v3_transactions import one, write
 
 pytestmark = pytest.mark.integration
@@ -41,6 +42,7 @@ async def repo() -> AsyncIterator[PostgresResearchV3]:
                 "20261215_0022_v3_research_workbench",
                 "20261216_0023_v3_access_keys_and_devices",
                 "20261216_0024_v3_confirmed_usage",
+                "20261217_0025_v3_finance_agent",
             ):
                 migration = runpy.run_path(f"infra/migrations/versions/{name}.py")
                 for ddl in migration["UPGRADE_STATEMENTS"]:
@@ -52,8 +54,8 @@ async def repo() -> AsyncIterator[PostgresResearchV3]:
         await engine.dispose()
 
 
-def call[T: v.V3Contract](payload: T, owner: str = "researcher") -> v.ResearchCallV3[T]:
-    return v.ResearchCallV3[T](
+def call[T](payload: T, owner: str = "researcher") -> v.ResearchCallV3[T]:
+    return v.ResearchCallV3(
         schema_version="3.0",
         request_id=uuid4(),
         correlation_id=uuid4(),
@@ -739,3 +741,189 @@ async def test_n04a03_active_cap_changes_preserve_original_and_paid_usage(
     assert (await repo.budget("researcher", sid)).limit_units == 4
     assert not await repo.reserve_budget(lease, "over-original", Decimal("1.01"), wait_seconds=0)
     assert await repo.reserve_budget(lease, "room", Decimal(1), wait_seconds=0)
+
+
+async def test_analyses_and_evidence_are_version_and_owner_scoped(repo: PostgresResearchV3):
+    from stock_assistant.contracts.finance_v3 import AnalysisQueryV3, AnalysisViewV3
+
+    sid = await publish(repo)
+    q = AnalysisQueryV3(schema_version="3.1", session_id=sid, version=1, view=AnalysisViewV3.MEMO)
+    page = await Workbench(repo.engine).analyses(call(q))
+    assert page.sources and page.as_of == CUTOFF
+    assert page == await Workbench(repo.engine).analyses(call(q))
+    evidence = v.EvidenceQueryV3(
+        schema_version="3.0", session_id=sid, version=1, evidence_id=page.sources[0].evidence_id
+    )
+    assert (await repo.read_evidence(call(evidence))).as_of == CUTOFF
+    with pytest.raises(ApplicationError):
+        await repo.read_evidence(call(evidence.model_copy(update={"version": 2})))
+    with pytest.raises(ApplicationError):
+        await Workbench(repo.engine).analyses(call(q.model_copy(update={"version": 2})))
+    with pytest.raises(ApplicationError):
+        await Workbench(repo.engine).analyses(call(q, "other"))
+
+
+async def test_search_seals_once_before_report_and_binds_web_only(repo: PostgresResearchV3):
+    from stock_assistant.contracts.finance_v3 import AnalysisQueryV3, AnalysisViewV3
+    from stock_assistant.platform.db.v3_acquisition import freeze
+    from stock_assistant.platform.llm.v3_web import Citation
+
+    repo.live = True
+    req = call(question().model_copy(update={"as_of": None, "source_policy": "authorized_all"}))
+    req.principal.permissions.allow_external_model_export = True
+    req.principal.permissions.allow_governed_web = True
+    sid = (await repo.enqueue(req)).session_id
+    lease = await claim(repo)
+    calls = []
+
+    async def search(facts):
+        calls.append(1)
+        return [Citation("https://www.reuters.com/a", "行业动态", "ws_1", 0, 0, 2)]
+
+    lease, _, _, web = await freeze(repo.engine, lease, search)
+    assert len(web) == 1 and web[0].evidence_id.startswith("web:")
+    assert (await freeze(repo.engine, lease, search))[3] == web and calls == [1]
+    result = await run_research(
+        req.payload.model_copy(update={"as_of": lease.session.as_of}),
+        req.principal.permissions,
+        session_id=sid,
+        finance_evidence=web,
+    )
+    await repo.publish(lease, result.report, list(result.evidence.values()))
+    query = call(
+        AnalysisQueryV3(schema_version="3.1", session_id=sid, version=1, view=AnalysisViewV3.MEMO)
+    )
+    query.principal = req.principal
+    memo = await Workbench(repo.engine).analyses(query)
+    assert memo.sources[0].kind == "governed_web" and memo.sources[0].retrieved_at <= memo.as_of
+    drill = call(
+        v.EvidenceQueryV3(
+            schema_version="3.0", session_id=sid, version=1, evidence_id=web[0].evidence_id
+        )
+    )
+    drill.principal = req.principal
+    assert (await repo.read_evidence(drill)).excerpt == "行业动态"
+    query.principal.permissions.allow_governed_web = False
+    with pytest.raises(ApplicationError):
+        await Workbench(repo.engine).analyses(query)
+
+
+async def test_worker_freezes_sec_and_web_before_live_synthesis(repo, monkeypatch):
+    import json
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from stock_assistant.contracts.finance_v3 import AnalysisQueryV3, AnalysisViewV3
+    from stock_assistant.platform.db import v3_worker
+    from stock_assistant.platform.llm.openai_responses import OpenAIResponsesAdapter, PriceTable
+    from stock_assistant.platform.sources.sec_edgar import (
+        SecEdgar,
+        parse_companyfacts,
+        resolve_issuer,
+    )
+
+    repo.live = True
+    request = question().model_copy(
+        update={"as_of": None, "source_policy": "authorized_all", "question": "英伟达经营趋势如何"}
+    )
+    request.subjects[0].ref = "XNAS:NVDA"
+    request.subjects[0].display_name = "英伟达"
+    req = call(request)
+    req.principal.permissions.allow_external_model_export = True
+    req.principal.permissions.allow_governed_web = True
+    monkeypatch.setenv("SEC_EDGAR_USER_AGENT", "synthetic-test")
+    seen = datetime.now(UTC)
+    issuer = resolve_issuer("NVDA", seen)
+    acc = "0001045810-25-000001"
+    doc = dict(form="10-K", filingDate="2025-02-20", primaryDocument="report.htm")
+    gaap = {}
+    for name, amount in (
+        ("Revenues", 300),
+        ("GrossProfit", 100),
+        ("NetIncomeLoss", 50),
+        ("NetCashProvidedByUsedInOperatingActivities", 60),
+    ):
+        entry = dict(
+            start="2024-01-29", end="2025-01-26", form="10-K", accn=acc, val=amount * 1000000
+        )
+        gaap[name] = {"units": {"USD": [entry]}}
+    facts = parse_companyfacts(
+        issuer, {acc: doc}, {"cik": issuer.cik, "facts": {"us-gaap": gaap}}, seen
+    )
+    monkeypatch.setattr(SecEdgar, "directory", AsyncMock(return_value=()))
+    monkeypatch.setattr(SecEdgar, "collect", AsyncMock(return_value=facts))
+    sid = (await repo.enqueue(req)).session_id
+    lease = await claim(repo)
+    turns = []
+
+    def respond(http_request):
+        body = json.loads(http_request.content)
+        turns.append(body)
+        if "max_tool_calls" in body:
+            assert json.loads(body["input"])["finance_context"]
+            annotation = dict(
+                type="url_citation",
+                url="https://www.reuters.com/news",
+                title="产业动态",
+                start_index=0,
+                end_index=2,
+            )
+            output = [
+                dict(type="web_search_call", id="ws_1"),
+                dict(
+                    type="message",
+                    content=[dict(type="output_text", text="背景", annotations=[annotation])],
+                ),
+            ]
+        else:
+            context = json.loads(body["input"][0]["content"])["finance_context"]
+            ref = next(row["id"] for row in context if row["kind"] == "governed_web")
+            draft = dict(
+                headline="需求仍待验证",
+                core_thesis="增长取决于订单兑现。",
+                gaps=[],
+                hypothesis_suggestions=[],
+                chart_intents=[],
+                claims=[
+                    dict(
+                        section="bear_risks",
+                        category="inference",
+                        plain_text="行业需求可能放缓。",
+                        professional_text="行业订单增速仍需跟踪。",
+                        citations=[ref],
+                        calculation_id=None,
+                        direction="negative",
+                        alternative_explanation="也可能来自交付节奏。",
+                    )
+                ],
+            )
+            output = [
+                dict(type="message", content=[dict(type="output_text", text=json.dumps(draft))])
+            ]
+        return httpx.Response(
+            200, json=dict(output=output, usage=dict(input_tokens=100, output_tokens=100))
+        )
+
+    adapter = OpenAIResponsesAdapter(
+        api_key="dummy-test-key",
+        reserve=AsyncMock(return_value="test"),
+        settle=AsyncMock(),
+        hold=AsyncMock(),
+        prices=PriceTable("test", Decimal(1), Decimal(1), Decimal(1)),
+        transport=httpx.MockTransport(respond),
+    )
+    monkeypatch.setattr(v3_worker, "_planner", AsyncMock(return_value=adapter))
+    await v3_worker._investigate(repo, lease)
+    assert len(turns) == 2 and "max_tool_calls" not in turns[1]
+    service = Workbench(repo.engine)
+    report = await service._report(req.principal, sid, 1)
+    assert report.summary_30s.core_answer == "增长取决于订单兑现。"
+    assert report.summary_30s.metrics[1].label.endswith("毛利率")
+    query = call(
+        AnalysisQueryV3(schema_version="3.1", session_id=sid, version=1, view=AnalysisViewV3.MEMO)
+    )
+    query.principal = req.principal
+    memo = await service.analyses(query)
+    assert {s.kind for s in memo.sources} == {"official_filing", "governed_web"}
+    assert all(s.retrieved_at <= report.as_of for s in memo.sources)

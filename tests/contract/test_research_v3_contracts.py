@@ -29,6 +29,8 @@ ROUTES = (
     "POST /auth/logout 200 - AuthStatusV3",
     "POST /auth/admin/keys 200 AdminKeyOperationRequestV3 AdminKeyOperationResultV3",
     "GET /workbench-bootstrap 200 - WorkbenchBootstrapV3",
+    "POST /materials/{material_id}/analysis-preview 200 LabPreviewV3 AnalysisPageV3",
+    "GET /research-sessions/{session_id}/results/{version}/analyses 200 - AnalysisPageV3",
     "GET /instruments/resolve 200 - InputResolutionResultV3",
     "GET /methods 200 - MethodCatalogV3",
     "GET /templates 200 - ResearchTemplatePageV3",
@@ -92,7 +94,7 @@ def test_frozen_surface_matches_http_snapshot_and_runtime() -> None:
         if p.startswith(PREFIX + "/")
         for m in path
     }
-    assert len(actual) == len(ROUTES) == 47
+    assert len(actual) == len(ROUTES) == 49
     for row in ROUTES:
         method, path, status, body, result = row.split()
         assert (method, path) in actual

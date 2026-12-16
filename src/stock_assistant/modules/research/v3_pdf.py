@@ -78,6 +78,7 @@ class _Layout:
             self.pdf.showPage()
         self.page += 1
         self.y = _TOP
+        self.draw(_LEFT, _TOP + 14, "财经Agent", 10, _ACCENT)
         cutoff = self.report.as_of.astimezone(timezone(timedelta(hours=8)))
         status = {
             "synthetic_demo": "合成测试数据",

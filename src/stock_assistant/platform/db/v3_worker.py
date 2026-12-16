@@ -151,6 +151,13 @@ async def _planner(
 
 
 async def _investigate(repo: PostgresResearchV3, lease: Lease) -> None:
+    from stock_assistant.modules.research.finance_math import Fact
+    from stock_assistant.modules.research.v3_harness_finance import attach_finance, finance_evidence
+    from stock_assistant.modules.research.v3_harness_runtime import Runtime
+    from stock_assistant.platform.db.v3_acquisition import freeze
+    from stock_assistant.platform.llm.openai_responses import ProviderFailure
+    from stock_assistant.platform.llm.v3_web import Citation
+
     session = lease.session
     owner = lease.principal.actor_id
     request = session.request.model_copy(update={"as_of": session.as_of})
@@ -188,6 +195,37 @@ async def _investigate(repo: PostgresResearchV3, lease: Lease) -> None:
         snapshot.update(state)
 
     initial = await before()
+    outstanding = await _unreconciled(repo, lease)
+    finish = lease.finish or outstanding or elapsed() >= limit
+    planner: Planner = (
+        OfflineDeterministicResponsesAdapter() if finish else await _planner(repo, lease, initial)
+    )
+
+    async def search(acquired: list[Fact]) -> list[Citation]:
+        if not isinstance(planner, OpenAIResponsesAdapter) or elapsed() >= limit:
+            return []
+
+        async def refresh() -> v.V3PermissionSet:
+            await repo.validate(lease)
+            return await session_access(repo.engine, lease.principal, session.session_id)
+
+        runtime = Runtime(session.request, initial, [], refresh, None, None, ())
+        attach_finance(runtime, finance_evidence(acquired, runtime.now))
+        try:
+            return await planner.collect_web(
+                runtime, monotonic() + min(limit - elapsed(), planner.timeout)
+            )
+        except (ProviderFailure, PermissionError, TimeoutError):
+            return []
+
+    lease, facts, finance_gaps, web = await freeze(
+        repo.engine,
+        lease,
+        search if isinstance(planner, OpenAIResponsesAdapter) else None,
+        0 if finish else limit - elapsed(),
+    )
+    session = lease.session
+    request = session.request.model_copy(update={"as_of": session.as_of})
     materials = []
     if request.material_refs and "material-reader" in initial.enabled_plugin_ids:
         from stock_assistant.platform.db.v3_inputs import load_materials
@@ -225,12 +263,10 @@ async def _investigate(repo: PostgresResearchV3, lease: Lease) -> None:
             if eligible(item, session.as_of, availability):
                 versions[item.version] = None
         lessons = tuple(versions)
-    outstanding = await _unreconciled(repo, lease)
+    if isinstance(planner, OpenAIResponsesAdapter) and planner.search_started:
+        outstanding = await _unreconciled(repo, lease)
     expired = elapsed() >= limit
     finish = lease.finish or outstanding or expired
-    planner: Planner = (
-        OfflineDeterministicResponsesAdapter() if finish else await _planner(repo, lease, initial)
-    )
     await repo.checkpoint(
         lease,
         {
@@ -250,6 +286,8 @@ async def _investigate(repo: PostgresResearchV3, lease: Lease) -> None:
             session_id=session.session_id,
             version=(session.latest_report_version or 0) + 1,
             materials=materials,
+            finance_evidence=finance_evidence(facts, session.as_of) + web,
+            finance_gaps=finance_gaps,
             checkpoint=snapshot,
             market_reader=lambda subject, at: read_post_close(repo.engine, owner, subject, at),
             before=before,
@@ -297,6 +335,7 @@ async def _investigate(repo: PostgresResearchV3, lease: Lease) -> None:
         any(plugin not in final.enabled_plugin_ids for plugin in initial.enabled_plugin_ids)
         or (initial.allow_raw_disclosure_text and not final.allow_raw_disclosure_text)
         or (initial.allow_governed_web and not final.allow_governed_web)
+        or (initial.allow_external_model_export and not final.allow_external_model_export)
     ):
         # Permissions can shrink while the final model response or checkpoint is in flight.
         # Rehydrate only permitted evidence and never repeat the paid turn.

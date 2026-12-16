@@ -1,0 +1,465 @@
+"""Build all views once and persist the version, evidence closure and pages atomically."""
+
+import json
+import secrets
+from collections import defaultdict
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from stock_assistant.common.errors import ApplicationError, ErrorCode
+from stock_assistant.contracts import finance_v3 as f
+from stock_assistant.contracts import research_v3 as v
+from stock_assistant.modules.research import finance_lab, finance_market, finance_metrics
+from stock_assistant.modules.research.finance_math import Trace, Traces, key
+from stock_assistant.modules.research.finance_pages import page
+from stock_assistant.modules.research.v3_evidence import source_ids, validate_bindings
+from stock_assistant.modules.research.v3_pdf import evidence_appendix
+from stock_assistant.platform.db.v3_acquisition import sealed
+from stock_assistant.platform.db.v3_transactions import Lease, rows, write
+from stock_assistant.platform.sources.sec_edgar import SecPolicy
+
+type Pages = list[tuple[str, f.AnalysisPageV3]]
+
+
+def _source(item: v.EvidenceDrilldownV3) -> f.AnalysisSourceV3:
+    if item.evidence_id.startswith("web:"):
+        from datetime import datetime
+
+        retrieved = datetime.fromisoformat(item.section_path[1])
+        return f.AnalysisSourceV3(
+            schema_version="3.1",
+            evidence_id=item.evidence_id,
+            source_id="governed-web",
+            kind="governed_web",
+            title=item.excerpt or "网页引用",
+            locator=item.evidence_id,
+            url=item.section_path[0],
+            disclosed_at=None,
+            retrieved_at=retrieved,
+            known_at=retrieved,
+        )
+    market = item.document_key == "behavior-pressure"
+    demo = (
+        not market and not item.evidence_id.startswith("sec:") and not _material(item.document_key)
+    )
+    stamp = item.revision_chain[-1] if item.revision_chain else None
+    return f.AnalysisSourceV3.model_validate(
+        dict(
+            schema_version="3.1",
+            evidence_id=item.evidence_id,
+            source_id="behavior-pressure"
+            if market
+            else "synthetic-disclosures"
+            if demo
+            else "user-material",
+            kind="market_data" if market else "synthetic_demo" if demo else "user_material",
+            title=item.document_key,
+            locator=("/".join(item.section_path) or item.document_version)[:512],
+            url=None,
+            disclosed_at=stamp.disclosed_at if stamp else None,
+            known_at=stamp.known_at if stamp else item.as_of,
+            retrieved_at=stamp.known_at if stamp else item.as_of,
+        )
+    )
+
+
+def _material(ref: str) -> bool:
+    try:
+        UUID(ref)
+    except ValueError:
+        return False
+    return True
+
+
+async def _lab(db: AsyncConnection, lease: Lease, traces: Traces) -> list[f.AnalysisPageV3]:
+    data = await rows(
+        db,
+        """SELECT b.binding_id,b.mapping_json,m.parse_result_json,b.created_at
+        FROM v3_finance_runs r JOIN v3_lab_bindings b ON b.owner_actor_id=r.owner_actor_id
+        AND b.binding_id=r.lab_binding_id JOIN v3_user_materials m ON
+        m.owner_actor_id=b.owner_actor_id
+        AND m.material_id=b.material_id WHERE r.owner_actor_id=:o AND r.session_id=:s
+        AND m.deleted_at IS NULL AND b.expires_at>now() AND m.expires_at>now() FOR SHARE""",
+        o=lease.principal.actor_id,
+        s=lease.session.session_id,
+    )
+    if not data:
+        return []
+    row = data[0]
+    parsed = row["parse_result_json"]
+    return finance_lab.analyze(
+        v.UserMaterialV3.model_validate(parsed["material"]),
+        parsed["text"],
+        f.LabPreviewV3.model_validate(row["mapping_json"]),
+        row["created_at"],
+        row["binding_id"],
+        traces,
+        preview=False,
+    )
+
+
+async def prepare(
+    db: AsyncConnection,
+    lease: Lease,
+    report: v.ReportVersionV3,
+    evidence: list[v.EvidenceDrilldownV3],
+) -> Pages:
+    sid, at = report.session_id, report.as_of
+    owner = lease.principal.actor_id
+    subjects = [s.ref for s in report.subjects]
+    traces: Traces = {}
+    bound = {e.evidence_id: e for e in evidence}
+    validate_bindings(report, bound.keys())
+    sources = {ref: _source(item) for ref, item in bound.items()}
+    facts = await sealed(db, owner, sid, at)
+    for fact in facts:
+        ref = fact.evidence_id
+        sources[ref] = f.AnalysisSourceV3(
+            schema_version="3.1",
+            evidence_id=ref,
+            source_id="sec-edgar",
+            kind="official_filing",
+            title=fact.title,
+            locator=fact.locator,
+            url=fact.url,
+            disclosed_at=fact.disclosed_at,
+            retrieved_at=fact.known_at,
+            known_at=fact.known_at,
+        )
+        if ref not in bound:
+            bound[ref] = v.EvidenceDrilldownV3(
+                schema_version="3.0",
+                evidence_id=ref,
+                document_key=fact.document_key,
+                document_version=str(fact.chunk_id),
+                section_path=[fact.subject_ref, fact.metric_id, fact.locator],
+                as_of=at,
+                redacted=False,
+                revision_chain=[
+                    v.RevisionChainEntryV3(
+                        schema_version="3.0",
+                        revision_no=1,
+                        disclosed_at=fact.disclosed_at or fact.known_at,
+                        known_at=fact.known_at,
+                        previous_value=None,
+                        corrected_value=fact.value,
+                        summary_of_change="修订申报" if fact.corrected else "原始申报",
+                    )
+                ],
+            )
+    pages: Pages = []
+
+    def add(
+        view: str,
+        window: str = "",
+        *,
+        series: list[f.MetricSeriesV3] | None = None,
+        refs: list[str] | None = None,
+        gaps: list[str] | None = None,
+        **fields: Any,
+    ) -> None:
+        data = series or []
+        ids = dict.fromkeys(
+            [*(refs or []), *(e for s in data for p in s.points for e in p.evidence_ids)]
+        )
+        available = bool(
+            ids or fields.get("market") or any(not p.is_missing for s in data for p in s.points)
+        )
+        reasons = gaps or ([] if available else ["source_unavailable"])
+        result = page(
+            view,
+            at,
+            report.data_authenticity,
+            sid=sid,
+            version=report.version,
+            series=data,
+            sources=[sources[k] for k in ids],
+            gaps=reasons,
+            status="unavailable" if not available else "partial" if reasons else "ready",
+            **fields,
+        )
+        pages.append((window, result))
+
+    memo = list(
+        dict.fromkeys(
+            [*evidence_appendix(report), *(ref for ref in bound if ref.startswith("web:"))]
+        )
+    )
+    for start in range(0, max(1, len(memo)), 256):
+        add("memo", refs=memo[start : start + 256])
+    for calc in report.calculations:
+        inputs = []
+        for n, (ref, amount) in enumerate(
+            zip(calc.operand_evidence_ids, calc.operands, strict=True)
+        ):
+            leaves = source_ids(report, [ref])
+            inputs.append(
+                v.ChartDataPointV3(
+                    schema_version="3.0",
+                    chart_point_id=f"input:{n}:{key(ref)}",
+                    label=ref,
+                    unit=calc.unit,
+                    period=calc.period,
+                    value=amount,
+                    evidence_ids=leaves,
+                    calculation_id=ref,
+                    known_at=max(sources[e].known_at for e in leaves),
+                )
+            )
+        traces[calc.calculation_id] = Trace(
+            f"{calc.operator}@3.0 {calc.scope} {calc.period} → {calc.result} {calc.unit}", inputs
+        )
+    for view in ("fundamentals", "peers"):
+        for window in (f.WindowV3.FY, f.WindowV3.QUARTER, f.WindowV3.YTD, f.WindowV3.TTM):
+            metrics, gaps = (
+                finance_metrics.fundamentals(facts, subjects, window, traces, peers=view == "peers")
+                if subjects and facts
+                else ([], ["source_unavailable"])
+            )
+            if view == "fundamentals" and window == f.WindowV3.FY:
+                spark = [
+                    s.model_copy(update={"plot": "spark"})
+                    for s in metrics
+                    if s.metric_id in {"revenue", "net_income", "cfo"} and s.role == "value"
+                ]
+                add("overview", series=spark, refs=memo[:128])
+            for index in range(0, max(1, len(metrics)), 16):
+                add(view, window, series=metrics[index : index + 16], gaps=gaps)
+    lab = await _lab(db, lease, traces)
+    if not lab:
+        add("lab", gaps=["not_applicable"])
+    for result in lab:
+        for src in result.sources:
+            sources[src.evidence_id] = src
+            bound[src.evidence_id] = v.EvidenceDrilldownV3(
+                schema_version="3.0",
+                evidence_id=src.evidence_id,
+                document_key=str(result.material_id),
+                document_version=str(result.lab_binding_id),
+                section_path=[src.locator],
+                as_of=at,
+                redacted=False,
+                revision_chain=[],
+            )
+        pages.append(
+            (
+                "",
+                result.model_copy(
+                    update={"session_id": sid, "version": report.version, "as_of": at}
+                ),
+            )
+        )
+    evidence[:] = list(bound.values())
+    subject = subjects[0] if subjects else ""
+    candles = [b for p in lab if p.market for b in p.market.bars]
+    template = lab[0].market if lab else None
+    if template:
+        subject = template.subject_ref
+    elif (
+        subject.startswith("demo-")
+        and report.data_authenticity == "synthetic_demo"
+        and "financials-market" in lease.principal.permissions.enabled_plugin_ids
+    ):
+        candles = finance_market.synthetic_bars(subject, at)
+        await _bind_bars(db, lease, subject, candles, sources)
+        template = f.MarketSeriesV3(
+            schema_version="3.1",
+            source_id="synthetic-market",
+            subject_ref=subject,
+            currency="CNY",
+            timezone="Asia/Shanghai",
+            interval="day",
+            adjustment="raw",
+            adjustment_version="synthetic-market.v1",
+            bars=candles[:1],
+        )
+    for interval in (f.WindowV3.DAY, f.WindowV3.WEEK):
+        if not template:
+            add("market", interval, gaps=["market_display_not_granted"])
+            continue
+        bars, indicators, gaps = finance_market.market(
+            subject,
+            candles,
+            interval,
+            traces,
+            as_of=at,
+            currency=template.currency,
+            timezone=template.timezone,
+        )
+        if not bars:
+            add("market", interval, gaps=gaps)
+        for pos in range(0, len(bars), 48):
+            block = bars[pos : pos + 48]
+            days = {str(b.day) for b in block}
+            aligned: dict[str, f.MetricSeriesV3] = {}
+            for series in indicators:
+                pts = [p for p in series.points if p.period in days]
+                if pts:
+                    if series.metric_id not in aligned:
+                        aligned[series.metric_id] = series.model_copy(update={"points": []})
+                    aligned[series.metric_id].points.extend(pts)
+            add(
+                "market",
+                interval,
+                market=template.model_copy(update={"bars": block, "interval": interval}),
+                series=list(aligned.values()),
+                refs=[eid for bar in block for eid in bar.evidence_ids + bar.event_ids],
+                gaps=gaps,
+            )
+    for ref, trace in traces.items():
+        for pos in range(0, len(trace.inputs), 128):
+            inputs = trace.inputs[pos : pos + 128]
+            add(
+                "trace",
+                calculation_id=ref,
+                formula=trace.formula,
+                series=[
+                    f.MetricSeriesV3(
+                        schema_version="3.1",
+                        panel_id="trace",
+                        subject_ref=inputs[0].series or subject or "report",
+                        metric_id="inputs",
+                        label="计算输入",
+                        unit="source",
+                        window=f.WindowV3.SAMPLE,
+                        plot="table",
+                        role="value",
+                        points=inputs,
+                    )
+                ],
+            )
+    return pages
+
+
+async def _bind_bars(
+    db: AsyncConnection,
+    lease: Lease,
+    subject: str,
+    bars: list[f.PriceBarV3],
+    sources: dict[str, f.AnalysisSourceV3],
+) -> None:
+    did = UUID(key("synthetic-market.v1", subject))
+    await write(
+        db,
+        """INSERT INTO v3_canonical_disclosures
+        (disclosure_id,source_id,document_key,revision_no,parser_version,disclosed_at,known_at,
+        period_start,period_end,object_ref,rights_ref,logical_bytes)
+VALUES(:id,'synthetic-market',:subject,1,'v1',:at,:at,:first,:last,:subject,'synthetic_demo',0)
+        ON CONFLICT DO NOTHING""",
+        id=did,
+        subject=subject,
+        at=bars[0].known_at,
+        first=bars[0].day,
+        last=bars[-1].day,
+    )
+    items = []
+    for bar in bars:
+        ref = bar.evidence_ids[0]
+        sources[ref] = f.AnalysisSourceV3(
+            schema_version="3.1",
+            evidence_id=ref,
+            source_id="synthetic-market",
+            kind="synthetic_demo",
+            title=subject,
+            locator=str(bar.day),
+            url=None,
+            disclosed_at=bar.known_at,
+            retrieved_at=bar.known_at,
+            known_at=bar.known_at,
+        )
+        item = v.EvidenceDrilldownV3(
+            schema_version="3.0",
+            evidence_id=ref,
+            document_key=subject,
+            document_version="synthetic-market.v1",
+            section_path=[subject, str(bar.day)],
+            as_of=lease.session.as_of,
+            redacted=False,
+            revision_chain=[],
+            excerpt=f"合成 OHLCV {bar.open} {bar.high} {bar.low} {bar.close} {bar.volume}",
+        )
+        items.append(
+            dict(cid=key(ref), day=bar.day.toordinal(), eid=ref, loc=item.model_dump(mode="json"))
+        )
+    data = json.dumps(items)
+    await write(
+        db,
+        """INSERT INTO v3_canonical_disclosure_chunks
+        (chunk_id,disclosure_id,chunk_no,location_json,text_content)
+        SELECT cid,:did,day,jsonb_build_object('evidence_id',eid),''
+        FROM jsonb_to_recordset(CAST(:j AS jsonb)) x(cid uuid,day integer,eid text)
+        ON CONFLICT DO NOTHING""",
+        j=data,
+        did=did,
+    )
+    await write(
+        db,
+        """INSERT INTO v3_session_evidence_bindings
+        (owner_actor_id,session_id,evidence_id,chunk_id,locator_json,permissions_json)
+        SELECT :o,:s,eid,cid,loc,CAST(:p AS jsonb)
+        FROM jsonb_to_recordset(CAST(:j AS jsonb)) x(cid uuid,eid text,loc jsonb)
+        ON CONFLICT DO NOTHING""",
+        o=lease.principal.actor_id,
+        s=lease.session.session_id,
+        p=lease.principal.permissions.model_dump_json(),
+        j=data,
+    )
+
+
+async def save(db: AsyncConnection, lease: Lease, report: v.ReportVersionV3, pages: Pages) -> None:
+    args = dict(o=lease.principal.actor_id, s=report.session_id, v=report.version)
+    refs = {src.evidence_id for _, p in pages for src in p.sources}
+    await write(
+        db,
+        """INSERT INTO v3_report_evidence(owner_actor_id,session_id,version,evidence_id)
+        SELECT :o,:s,:v,unnest(CAST(:refs AS text[]))""",
+        **args,
+        refs=sorted(refs),
+    )
+    counters: dict[tuple[str, str, str], int] = defaultdict(int)
+    batch = []
+    secret = secrets.token_hex(32)
+    for window, p in pages:
+        ref = p.calculation_id or ""
+        coord = p.view, window, ref
+        payload = p.model_dump_json(exclude={"has_more", "next_cursor"})
+        size = len(payload.encode())
+        if size > 1047000:
+            raise ApplicationError(ErrorCode.PAYLOAD_TOO_LARGE, "Analysis page exceeds limit")
+        plugins = []
+        if p.series or p.market:
+            plugins.append("calc-visualization")
+        if any(src.kind == "governed_web" for src in p.sources):
+            plugins.append("governed-web")
+        if any(src.source_id == "synthetic-market" for src in p.sources):
+            plugins.append("financials-market")
+        rights = dict(cursor_key=secret, plugins=plugins)
+        if any(src.kind == "official_filing" for src in p.sources):
+            rights["sec_rights"] = SecPolicy().digest
+        batch.append(
+            dict(
+                view=p.view,
+                w=window,
+                r=ref,
+                n=counters[coord],
+                payload=payload,
+                size=size,
+                rights=rights,
+            )
+        )
+        counters[coord] += 1
+        if len(batch) >= 100 or p is pages[-1][1]:
+            await write(
+                db,
+                """INSERT INTO v3_analysis_snapshots
+                (owner_actor_id,session_id,version,view,window_key,ref_key,page_no,
+                payload_json,formula_version,rights_json,logical_bytes)
+                SELECT :o,:s,:v,view,w,r,n,CAST(payload AS jsonb),'3.1',rights,size
+                FROM jsonb_to_recordset(CAST(:j AS jsonb))
+                AS x(view text,w text,r text,n integer,payload text,size bigint,rights jsonb)""",
+                **args,
+                j=json.dumps(batch, ensure_ascii=False),
+            )
+            batch.clear()

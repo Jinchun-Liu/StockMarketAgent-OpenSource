@@ -888,6 +888,32 @@
       "compatibility": "major-versioned"
     },
     {
+      "id": "http:research.research-v3.analysis-preview:v3",
+      "version": "3.1",
+      "method": "POST",
+      "path": "/api/v3/materials/{material_id}/analysis-preview",
+      "handler": "apps.api.routes.research_v3.analysis_preview",
+      "file": "apps/api/routes/research_v3.py",
+      "response_contract": "stock_assistant.contracts.api.ApiResponse[stock_assistant.contracts.finance_v3.AnalysisPageV3]",
+      "maturity": "authenticated-workbench-adapter",
+      "status": "implemented",
+      "owner": "research",
+      "compatibility": "major-versioned"
+    },
+    {
+      "id": "http:research.research-v3.analyses:v3",
+      "version": "3.1",
+      "method": "GET",
+      "path": "/api/v3/research-sessions/{session_id}/results/{version}/analyses",
+      "handler": "apps.api.routes.research_v3.analyses",
+      "file": "apps/api/routes/research_v3.py",
+      "response_contract": "stock_assistant.contracts.api.ApiResponse[stock_assistant.contracts.finance_v3.AnalysisPageV3]",
+      "maturity": "authenticated-workbench-adapter",
+      "status": "implemented",
+      "owner": "research",
+      "compatibility": "major-versioned"
+    },
+    {
       "id": "http:research.research-v3.evidence:v3",
       "version": "3.0",
       "method": "GET",

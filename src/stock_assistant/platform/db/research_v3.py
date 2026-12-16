@@ -214,6 +214,9 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
             if body.source_policy == "attachments_only"
             else "synthetic_demo",
         )
+        from stock_assistant.platform.db.v3_acquisition import start_finance
+
+        await start_finance(db, call, sid, body, cutoff, parent is None, live)
         await new_task(db, owner, sid, body.budget_limit_units)
         return await self._run(db, owner, sid, cutoff, call.correlation_id, 0, 1)
 
@@ -642,6 +645,9 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
             raise ApplicationError(ErrorCode.VERSION_CONFLICT, "Report scope or version mismatch")
         async with self.engine.begin() as db:
             await fence(db, lease)
+            from stock_assistant.platform.db.v3_snapshots import prepare, save
+
+            snapshots = await prepare(db, lease, report, evidence)
             await bind_evidence(db, lease, evidence)
             await write(
                 db,
@@ -656,6 +662,7 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
                 cutoff=session.as_of,
                 report=report.model_dump_json(),
             )
+            await save(db, lease, report, snapshots)
             await write(
                 db,
                 """UPDATE v3_research_sessions SET execution_status='succeeded',

@@ -134,7 +134,7 @@ async def _market_pointer(db: AsyncConnection, lease: Lease, item: v.EvidenceDri
         db,
         """INSERT INTO v3_canonical_disclosure_chunks
       (chunk_id,disclosure_id,chunk_no,location_json,text_content)
-      VALUES(:id,:did,0,CAST(:location AS jsonb),NULL) ON CONFLICT DO NOTHING""",
+      VALUES(:id,:did,0,CAST(:location AS jsonb),'') ON CONFLICT DO NOTHING""",
         id=uuid4(),
         did=doc["disclosure_id"],
         location=json.dumps({"assessment_id": item.document_version}),
@@ -166,7 +166,58 @@ async def bind_evidence(
         doc = docs.get(item.document_version)
         if item.as_of != session.as_of:
             raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "Evidence cutoff mismatch")
-        if doc:
+        citation_id = None
+        if item.evidence_id.startswith("web:"):
+            from stock_assistant.platform.llm.v3_web import permitted, rights_ref
+
+            rights = rights_ref()
+            citation_id = UUID(item.document_version)
+            if (
+                not rights
+                or not permitted(session.model_mode, session.request, lease.principal.permissions)
+                or item.evidence_id != "web:" + citation_id.hex
+            ):
+                raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "Web citation denied")
+            await one(
+                db,
+                """SELECT 1 FROM v3_web_citations WHERE owner_actor_id=:o AND session_id=:s
+                AND citation_id=:id AND rights_ref=:r AND greatest(known_at, retrieved_at)<=:at
+                AND url=:url
+                AND (title=:title OR :redacted)""",
+                o=owner,
+                s=session.session_id,
+                id=citation_id,
+                r=rights,
+                at=session.as_of,
+                url=item.section_path[0],
+                title=item.excerpt,
+                redacted=item.redacted,
+            )
+            locator = item.model_dump_json()
+        elif item.evidence_id.startswith("sec:"):
+            require(lease.principal.permissions, "filings-disclosures")
+            record = await one(
+                db,
+                """SELECT c.chunk_id FROM v3_canonical_disclosure_chunks c
+                JOIN v3_canonical_disclosures d USING(disclosure_id)
+                JOIN v3_finance_runs r ON r.owner_actor_id=:o AND r.session_id=:s
+                WHERE c.chunk_id=:c AND c.location_json->>'evidence_id'=:e AND
+                d.source_id='sec-edgar'
+                AND d.document_key=:doc AND r.acquired_refs_json ? CAST(c.chunk_id AS text)
+                AND d.known_at<=:at AND d.disclosed_at<=:at""",
+                o=owner,
+                s=session.session_id,
+                c=UUID(item.document_version),
+                e=item.evidence_id,
+                doc=item.document_key,
+                at=session.as_of,
+            )
+            from stock_assistant.platform.sources.sec_edgar import SecPolicy
+
+            grants["sec_rights"] = SecPolicy().digest
+            cid = record["chunk_id"]
+            locator = item.model_dump_json(exclude={"table_preview", "excerpt"})
+        elif doc:
             if directive.restricted:
                 if not directive.allows_ref(item.evidence_id):
                     raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "Evidence outside directive")
@@ -212,15 +263,16 @@ async def bind_evidence(
         await write(
             db,
             """INSERT INTO v3_session_evidence_bindings
-            (owner_actor_id,session_id,evidence_id,chunk_id,material_id,
+            (owner_actor_id,session_id,evidence_id,chunk_id,material_id,citation_id,
             locator_json,permissions_json)
-            VALUES(:owner,:sid,:eid,:cid,:mid,CAST(:locator AS jsonb),CAST(:grants AS jsonb))
+            VALUES(:owner,:sid,:eid,:cid,:mid,:web,CAST(:locator AS jsonb),CAST(:grants AS jsonb))
             ON CONFLICT DO NOTHING""",
             owner=owner,
             sid=session.session_id,
             eid=item.evidence_id,
             cid=cid,
             mid=material_id,
+            web=citation_id,
             locator=locator,
             grants=json.dumps(grants),
         )
@@ -300,6 +352,31 @@ class AssetRepository:
         sid = request.payload.session_id
         grants = await session_access(self.engine, request.principal, sid)
         async with self.engine.begin() as db:
+            if request.payload.version is not None:
+                from stock_assistant.modules.research.v3_pdf import evidence_appendix
+
+                query = request.payload
+                version = await one(
+                    db,
+                    """SELECT r.report_json,f.session_id AS modern,
+                    EXISTS(SELECT 1 FROM v3_report_evidence b WHERE b.owner_actor_id=:o
+                    AND b.session_id=:s AND b.version=:v AND b.evidence_id=:e) AS linked
+                    FROM v3_report_versions r LEFT JOIN v3_finance_runs f USING(owner_actor_id,
+                    session_id)
+                    WHERE r.owner_actor_id=:o AND r.session_id=:s AND r.version=:v""",
+                    o=request.principal.actor_id,
+                    s=sid,
+                    v=query.version,
+                    e=query.evidence_id,
+                )
+                if not version["linked"] and (
+                    version["modern"]
+                    or query.evidence_id
+                    not in evidence_appendix(
+                        v.ReportVersionV3.model_validate(version["report_json"])
+                    )
+                ):
+                    raise ApplicationError(ErrorCode.NOT_FOUND, "Evidence unavailable")
             row = await one(
                 db,
                 """SELECT locator_json,material_id,permissions_json FROM
@@ -312,6 +389,22 @@ class AssetRepository:
             locator = row["locator_json"]
             if row["material_id"]:
                 require(grants, "material-reader")
+                return v.EvidenceDrilldownV3.model_validate(locator)
+            if request.payload.evidence_id.startswith("web:"):
+                require(grants, "governed-web")
+                if not grants.allow_governed_web or not grants.allow_external_model_export:
+                    raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "WEB_DENIED")
+                return v.EvidenceDrilldownV3.model_validate(locator)
+            if request.payload.evidence_id.startswith("sec:"):
+                from stock_assistant.platform.sources.sec_edgar import SecPolicy
+
+                require(grants, "filings-disclosures")
+                policy = SecPolicy()
+                if not policy.enabled or row["permissions_json"].get("sec_rights") != policy.digest:
+                    raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "SEC rights changed")
+                return v.EvidenceDrilldownV3.model_validate(locator)
+            if request.payload.evidence_id.startswith("bar:"):
+                require(grants, "financials-market")
                 return v.EvidenceDrilldownV3.model_validate(locator)
             if locator.get("document_key") == "behavior-pressure":
                 require(grants, "financials-market")
@@ -358,7 +451,11 @@ class AssetRepository:
                     (SELECT count(*) FROM bindings) AS bindings,
                     (SELECT count(*) FROM v3_deletion_tombstones WHERE owner_actor_id=:owner
                         AND purge_status<>'purged') AS pending,
-                    coalesce(sum(logical_bytes),0)::bigint AS size FROM docs""",
+                    (coalesce(sum(logical_bytes),0)+(SELECT coalesce(sum(a.logical_bytes),0)
+                    FROM v3_analysis_snapshots a JOIN v3_research_sessions s
+                    USING(owner_actor_id, session_id)
+                    WHERE a.owner_actor_id=:owner AND s.deleted_at IS NULL AND
+                    s.expires_at>now()))::bigint AS size FROM docs""",
                 owner=request.principal.actor_id,
             )
             return v.StorageDeduplicationLedgerV3(

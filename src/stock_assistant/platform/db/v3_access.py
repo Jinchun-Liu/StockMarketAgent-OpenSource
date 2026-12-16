@@ -144,6 +144,18 @@ async def session_access(
             principal.permissions,
         )
         req = v.ResearchRequestCreateV3.model_validate(row.request_json)
+        web_rights = await c.scalars(
+            text("""SELECT DISTINCT rights_ref FROM v3_web_citations
+                    WHERE owner_actor_id=:o AND session_id=:s"""),
+            {"o": principal.actor_id, "s": sid},
+        )
+        stored = set(web_rights)
+        if stored:
+            from stock_assistant.platform.llm.v3_web import permitted, rights_ref
+
+            rights = rights_ref()
+            if not rights or not permitted("live_astra", req, effective) or stored != {rights}:
+                raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "WEB_DENIED")
         if req.material_refs:
             require(effective, "material-reader")
             kinds = await c.scalars(
@@ -164,6 +176,9 @@ async def session_access(
                     raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "WEB_DENIED")
         if req.source_policy == "custom" and "behavior-pressure" in req.allowed_sources:
             require(effective, "financials-market")
-        if req.source_policy != "attachments_only" and req.allowed_sources != ["behavior-pressure"]:
+        if req.source_policy != "attachments_only" and req.allowed_sources not in (
+            ["behavior-pressure"],
+            ["governed-web"],
+        ):
             require(effective, "filings-disclosures")
         return effective

@@ -15,6 +15,7 @@ from stock_assistant.modules.research.v3_harness_runtime import (
     ReportDraft,
     Runtime,
 )
+from stock_assistant.modules.research.v3_live_report import LiveReport, dimensions, finance_keys
 from stock_assistant.modules.research.v3_tools import build_chart
 
 
@@ -172,24 +173,18 @@ def publish(
     prefix = docs[0].document_id + ":" if docs else ""
     answer, keys = highlights(r, prefix)
     blocks = [claim(r, key) for key in r.values]
-    if draft:
-        # A valid schema does not establish support. Select canonical claims only;
-        # free-form provider assertions can never create new citations or amounts.
-        preferred = []
-        for item in draft.claims:
-            matches = [
-                b
-                for b in blocks
-                if item.citations == b.evidence_ids
-                and item.calculation_id == b.calculation_id
-                and item.text == b.text
-            ]
-            if matches:
-                preferred.extend(matches)
-            else:
-                r.gaps.append("模型陈述未通过引用与数值复核, 已改用工具核验结果。")
-        if preferred and not r.narrow_focus:
-            answer = preferred[0].text
+    live = LiveReport(r, draft) if mode == "live_astra" else None
+    if live:
+        keys = finance_keys(r) or keys
+        if live.thesis:
+            answer = live.thesis
+        elif keys:
+            answer = claim(r, keys[0]).text
+        if not r.evidence:
+            subject = "、".join(r.subjects) or "未匹配主体"
+            answer = f"{subject} 在当前来源范围({r.request.source_policy})内无可核验证据。"
+            answer += "请核对证券代码、启用官方披露或上传对应期间财报。"
+            r.gaps.append(answer)
     points = []
     kind: v.ChartKindV3 = "line_bar"
     bridge = [prefix + "prior_cash", *(prefix + "delta_" + k for k in DRIVERS), prefix + "cash"]
@@ -253,6 +248,8 @@ def publish(
         charts = independent[:3] or charts
     if chart.residual_delta:
         r.gaps.append("调节表存在未解释残差, 需复核补充资料。")
+    if r.evidence and not r.values:
+        r.gaps.append("仅有背景线索。请启用官方披露或上传财报核验财务指标。")
     if not r.evidence:
         r.gaps.append("无可核验的授权证据, 请补充原表或检查资料范围及截止时间。")
     if r.evidence:
@@ -273,7 +270,7 @@ def publish(
                 schema_version="3.0", claim_id=f"gap:{i}", category="unknown", text=gap
             )
         )
-    if kind == "waterfall" and not r.peers:
+    if not live and kind == "waterfall" and not r.peers:
         blocks.append(
             v.ReportClaimItemV3(
                 schema_version="3.0",
@@ -316,7 +313,12 @@ def publish(
         as_of=r.now,
         model_mode="live_astra" if mode == "live_astra" else "offline_deterministic",
         model_id=model_id,
-        data_authenticity="dev_only_unverified" if r.market or r.materials else "synthetic_demo",
+        data_authenticity="dev_only_unverified"
+        if r.market
+        or r.materials
+        or r.finance_context
+        or any(s.startswith(("XNAS:", "XNYS:")) for s in r.subjects)
+        else "synthetic_demo",
         completeness_status="insufficient_evidence"
         if not r.evidence
         else "partial"
@@ -324,17 +326,19 @@ def publish(
         else "full",
         summary_30s=v.Summary30sV3(
             schema_version="3.0",
-            headline=title,
+            headline=live.headline if live and live.headline else title,
             core_answer=answer,
             metrics=cards,
             counter_evidence_or_gap=r.gaps[0] if r.gaps else "仅限所列报表和期间。",
             next_step="补充所缺资料后核查。" if r.gaps else "点击数据点核对原表。",
         ),
         charts_3m=charts,
-        sections_full=[section],
+        sections_full=live.sections(blocks) if live else [section],
         methods_ledger=ledger,
         calculations=list(r.traces.values()),
-        quality_dimensions=[]
+        quality_dimensions=dimensions(r)
+        if live
+        else []
         if r.narrow_focus
         else [
             v.QualityDimensionScoreV3(
