@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { filings } from "../financePresentation";
 import { numberOf, paletteOf, raw, type PlotProps } from "./model";
 import type { UTCTimestamp } from "lightweight-charts";
 import type { PriceBarV3 } from "../financeTypes";
@@ -10,7 +11,7 @@ const counts=["ma5","ma20","ma60"];
 const fields=["open","high","low","close","volume"] as const;
 const labels=["开","高","低","收","量"];
 
-export function MarketChart({page,onPoint}:PlotProps) {
+export function MarketChart({page,onPoint,onDisclosure}:PlotProps & {onDisclosure?:(ids:string[])=>void}) {
   const node=useRef<HTMLDivElement>(null);
   const [active,setActive]=useState(counts);
   const [hover,setHover]=useState<PriceBarV3>();
@@ -68,6 +69,8 @@ export function MarketChart({page,onPoint}:PlotProps) {
   },[active,market,page.series,onPoint]);
   if(!market) return null;
   const {bars}=market;
+  const groups = new Map(filings(page.sources).flatMap(group=>group.ids.map(id=>[id,group] as const)));
+  const displayed = new Set<string>();
   const current=(hover && bars.includes(hover)) ? hover : bars.at(-1);
   const averages=page.series.filter(s=>counts.includes(s.role));
   const offset=start<bars.length ? start : 0;
@@ -86,10 +89,17 @@ export function MarketChart({page,onPoint}:PlotProps) {
     <div ref={node} className={styles.market} aria-hidden="true" hidden={error} />
     {error && <p role="status">量价图暂不可用，请查看等价数据表。</p>}
     <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™ Copyright (с) 2025 TradingView, Inc.</a>
-    <div className={styles.tools}>{bars.flatMap(b=>b.event_ids.map(id=>
-      <button type="button" key={b.day+id} onClick={()=>onPoint({...b,evidence_ids:[id]})}>
-        {b.day} · {page.sources.find(s=>s.evidence_id===id)?.title ?? "查看披露"}
-      </button>))}</div>
+    <div className={styles.tools}>{bars.flatMap(b=>b.event_ids.map(id=>{
+      const filing = groups.get(id);
+      const key = filing?.key ?? id;
+      if (displayed.has(key)) return null;
+      displayed.add(key);
+      const ids = filing?.ids ?? [id];
+      return <button type="button" key={key} onClick={()=>onDisclosure ? onDisclosure(ids) :
+        onPoint({...b,evidence_ids:ids})}>
+        {filing?.date ?? b.day} · {filing?.title ?? page.sources.find(s=>s.evidence_id===id)?.title ?? "查看披露"}
+      </button>;
+    }))}</div>
     <details><summary>等价数据表 · {bars.length} 条</summary>
       <div className={styles.tools}>
         <button type="button" disabled={!offset} onClick={()=>setStart(offset-20)}>上一页</button>

@@ -121,6 +121,7 @@
 .fa-history { margin: 24px auto 0; width: min(92%,976px); }
 .fa-snapshot { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); }
 .fa-context-line, .fa-peer, .fa-gap { font-size: 14px; }
+.fa-gap { display: flex; flex-wrap: wrap; gap: 6px; }
 .fa-context-line { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 #fa-context { font-size: 13px; gap: 6px; }
 #fa-context small { font-size: 12px; }

@@ -27,7 +27,7 @@ from stock_assistant.modules.research.v3_catalog import SEEDS, Issuer
 from stock_assistant.platform.db.v3_transactions import rows, write
 from stock_assistant.ports.ingestion import RightsPolicyPort, SourceRegistryPort
 
-PARSER = "sec.v2"
+PARSER = "sec.v3"
 FACTS = TypeAdapter(list[Fact])
 ISSUERS = TypeAdapter(list[Issuer])
 TAGS = {
@@ -39,7 +39,11 @@ TAGS = {
     "gross_profit": ("GrossProfit",),
     "net_income": ("NetIncomeLoss",),
     "cfo": ("NetCashProvidedByUsedInOperatingActivities",),
-    "capex": ("PaymentsToAcquirePropertyPlantAndEquipment",),
+    "capex": (
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets",
+        "PaymentsToAcquireProductiveAssets",
+    ),
     "operating_income": ("OperatingIncomeLoss",),
     "cost_of_revenue": ("CostOfRevenue", "CostOfGoodsAndServicesSold"),
     "assets": ("Assets",),

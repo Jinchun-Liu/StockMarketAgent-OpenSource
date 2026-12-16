@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { sessionExpired } from "./access";
 import { api, Dialog, Pending, useResource, type Schema } from "./shared";
 import { compareReports, reconcileComparison, type ChangeRow } from "./ReaderComparison";
+import { explain } from "./financePresentation";
 import { cutoff } from "./ReaderEvidence";
 
 type ToolProps = { base: string; version: number; onClose: () => void };
@@ -97,7 +98,7 @@ function Changes({ rows, original, revised }: { rows: ChangeRow[]; original: str
     </tr></thead>
       <tbody>{rows.map((item, index) => <tr key={index}>
         <th scope="row">{diffKinds[item.kind]} · {item.description}
-          {item.incomparable_reason && <p>{item.incomparable_reason}</p>}
+          {item.incomparable_reason && <p>{explain(item.incomparable_reason)}</p>}
         </th>
         <td>{item.before ?? "—"}{!!item.original_ids?.length && <p><small>{item.original_ids.join("、")}</small></p>}</td>
         <td>{item.after ?? "—"}{!!item.evidence_ids?.length && <p><small>{item.evidence_ids.join("、")}</small></p>}</td>

@@ -6,6 +6,7 @@ import { api, Dialog, type Schema } from "./shared";
 import { changeBinding, summarySelection, type Selection } from "./ReaderBindings";
 import { Chart } from "./Charts";
 import { cutoff, EvidenceDrawer, type EvidenceTarget, type ReadingAnchor } from "./ReaderEvidence";
+import { explain } from "./financePresentation";
 import { useFinance } from "./FinanceContext";
 import { CompareDialog, ExportDialog } from "./ReaderTools";
 import { financialValue, Methods, Scores } from "./ReaderValues";
@@ -224,7 +225,7 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
       </section>)}
     </>}
     <Scores report={report} />
-    {!!report.gaps?.length && <section><h2>尚待核实</h2><ul>{report.gaps.map((gap, i) => <li key={i}>{gap}</li>)}</ul></section>}
+    {!!report.gaps?.length && <section><h2>尚待核实</h2><ul>{report.gaps.map((gap, i) => <li key={i}>{explain(gap)}</li>)}</ul></section>}
     <Methods items={report.methods_ledger} />
     <section>
       <h2>下一步验证</h2>

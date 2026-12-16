@@ -611,6 +611,16 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
         async with self.engine.begin() as db:
             await fence(db, lease)
 
+    async def renew(self, lease: Lease) -> None:
+        async with self.engine.begin() as db:
+            await fence(db, lease)
+            await write(
+                db,
+                """UPDATE v3_run_records SET lease_expires_at=clock_timestamp()+interval '2 minutes'
+                WHERE run_id=:run""",
+                run=lease.session.run_id,
+            )
+
     async def checkpoint(
         self,
         lease: Lease,

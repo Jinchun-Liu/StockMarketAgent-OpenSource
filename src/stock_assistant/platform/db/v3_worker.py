@@ -44,7 +44,7 @@ class ResponsesSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="V3_OPENAI_", allow_inf_nan=False)
     model: str = Field(default="gpt-6.3-astra", min_length=1, max_length=256)
     effort: str = Field(default="high", min_length=1, max_length=32)
-    timeout: float = Field(default=45, gt=0, lt=110)
+    timeout: float = Field(default=165.0, gt=0, le=300)
     price_table_version: str = Field(default="astra-6.3-units-v1", min_length=1, max_length=128)
     input_per_million: Decimal = Field(default=Decimal("2.50"), gt=0)
     output_per_million: Decimal = Field(default=Decimal("10.00"), gt=0)
@@ -150,7 +150,26 @@ async def _planner(
     )
 
 
+async def _renew_lease(repo: PostgresResearchV3, lease: Lease) -> None:
+    while True:
+        await asyncio.sleep(30)
+        await repo.renew(lease)
+
+
 async def _investigate(repo: PostgresResearchV3, lease: Lease) -> None:
+    work = asyncio.create_task(_research(repo, lease))
+    heartbeat = asyncio.create_task(_renew_lease(repo, lease))
+    try:
+        done, _ = await asyncio.wait((work, heartbeat), return_when=asyncio.FIRST_COMPLETED)
+        # Publication closes the lease, so a simultaneous successful finish wins.
+        await (work if work in done else heartbeat)
+    finally:
+        for task in (work, heartbeat):
+            task.cancel()
+        await asyncio.gather(work, heartbeat, return_exceptions=True)
+
+
+async def _research(repo: PostgresResearchV3, lease: Lease) -> None:
     from stock_assistant.modules.research.finance_math import Fact
     from stock_assistant.modules.research.v3_harness_finance import attach_finance, finance_evidence
     from stock_assistant.modules.research.v3_harness_runtime import Runtime

@@ -12,6 +12,42 @@ from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.finance_math import FINANCE_CONTEXT, key
 
 
+def overview(metrics: list[f.MetricSeriesV3]) -> list[f.MetricSeriesV3]:
+    """Keep spark identities separate while reusing the original calculation traces."""
+    charts = []
+    sparks = []
+    for series in metrics:
+        name, role = series.metric_id, series.role
+        if series.panel_id in {"income", "cashflow"} and (
+            (role == "value" and name in {"revenue", "net_income", "cfo", "fcf"})
+            or (role == "yoy" and name in {"revenue", "net_income"})
+        ):
+            panel = "overview_scale"
+        elif (
+            series.panel_id == "profitability"
+            and name in {"gross_margin", "net_margin", "cash_conversion"}
+            and role in {"value", "delta_pp"}
+        ):
+            panel = "overview_profitability"
+        else:
+            continue
+        charts.append(series.model_copy(update={"panel_id": panel}))
+        if role == "value" and name != "cash_conversion":
+            sparks.append(
+                series.model_copy(
+                    update={
+                        "plot": "spark",
+                        "panel_id": "overview_spark",
+                        "points": [
+                            p.model_copy(update={"chart_point_id": "spark:" + p.chart_point_id})
+                            for p in series.points
+                        ],
+                    }
+                )
+            )
+    return sparks + charts
+
+
 def page(
     view: str,
     at: datetime,

@@ -1,3 +1,4 @@
+import { explain } from "../financePresentation";
 import type { AnalysisPageV3, ChartDataPointV3, MetricSeriesV3, PriceBarV3 } from "../financeTypes";
 
 export type Point = ChartDataPointV3;
@@ -9,6 +10,7 @@ export type Panel = { id: string; title: string; series: Series[] };
 export type Palette = { ink: string; muted: string; line: string; surface: string; blue: string; green: string; red: string };
 
 const titles: Record<string, string> = {
+  overview_scale: "经营规模与同比增长", overview_profitability: "盈利能力与现金转化率",
   operations: "规模与现金流趋势", income: "利润表", cashflow: "现金流量表", balance: "资产负债表",
   profitability: "盈利能力与现金转化率", profit_to_cash: "净利润到经营现金流",
   revenue_mix: "收入构成", expense_mix: "成本费用构成", balance_mix: "资产负债构成",
@@ -25,8 +27,8 @@ export const numberOf = (p: Point) =>
   p.value === null || p.is_missing || p.incomparable_reason || !Number.isFinite(Number(p.value)) ? null : Number(p.value);
 
 export function raw(p: Point, quality = false) {
-  if (p.value === null) return [quality ? "未评分" : "缺失", p.incomparable_reason].filter(Boolean).join(" · ");
-  return [p.value, p.unit, p.incomparable_reason, p.is_corrected ? "已更正" : ""].filter(Boolean).join(" ");
+  if (p.value === null) return [quality ? "未评分" : "缺失", explain(p.incomparable_reason)].filter(Boolean).join(" · ");
+  return [p.value, p.unit, explain(p.incomparable_reason), p.is_corrected ? "已更正" : ""].filter(Boolean).join(" ");
 }
 
 export function panelsOf(page: AnalysisPageV3) {
@@ -34,10 +36,14 @@ export function panelsOf(page: AnalysisPageV3) {
   for (const s of page.series) {
     if (s.plot === "spark" || s.plot === "ma" || s.panel_id === "market_ma") continue;
     let id = s.panel_id;
-    if (page.view === "overview" && ["bar", "line"].includes(s.plot)) id = "operations";
+    if (page.view === "overview" && ["bar", "line"].includes(s.plot)) {
+      // Older snapshots used statement panels or a single core panel.
+      id = s.unit === "pp" || (s.unit === "%" && s.role !== "yoy")
+        ? "overview_profitability" : "overview_scale";
+    }
     if (page.view === "fundamentals" && ["income", "cashflow"].includes(id) && s.plot !== "table") id = "operations";
     if (page.view === "market" && s.plot === "area") id = "drawdown";
-    const title = id==="peer_metrics" ? "同行比较 · " + s.label : titles[id] ?? s.label;
+    const title = id==="peer_metrics" ? "同行比较 · " + s.label + (s.role==="yoy" ? "同比" : "") : titles[id] ?? s.label;
     const dimension = id==="peer_metrics" ? [s.metric_id,s.unit] : [];
     // Separate unrelated entities before laying out financial bridges or composition.
     if (["waterfall","donut","treemap"].includes(s.plot)) dimension.push(s.subject_ref);

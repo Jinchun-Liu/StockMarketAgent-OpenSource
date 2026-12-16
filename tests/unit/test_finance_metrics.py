@@ -215,3 +215,83 @@ def test_lab_statistics_and_ohlcv_validate_rows():
     assert all(s.evidence_id.startswith("mat:") for s in result.sources)
     with pytest.raises(type(invalid("test"))):
         analyze(material, text.replace("2025-01-02", "2024-01-02"), body, _NOW, uuid4(), {})
+
+
+def test_sec_capex_priority_and_overview_axes():
+    from stock_assistant.modules.research.finance_pages import overview
+    from stock_assistant.platform.sources import sec_edgar as sec
+
+    issuer = sec.resolve_issuer("NVDA", _NOW)
+    assert issuer and sec.PARSER == "sec.v3"
+    acc = "0001045810-25-000003"
+    index = {acc: dict(form="10-K", filingDate="2025-02-20", primaryDocument="report.htm")}
+    tags = [
+        "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets",
+        "PaymentsToAcquireProductiveAssets",
+    ]
+    for offset in (0, 1):
+        concepts = {
+            tag: {
+                "units": {
+                    "USD": [
+                        dict(
+                            start="2024-01-01",
+                            end="2024-12-31",
+                            form="10-K",
+                            accn=acc,
+                            val=(i + 1) * 1000000,
+                        )
+                    ]
+                }
+            }
+            for i, tag in enumerate(tags)
+            if i >= offset
+        }
+        facts = sec.parse_companyfacts(
+            issuer, index, {"cik": issuer.cik, "facts": {"us-gaap": concepts}}, _NOW
+        )
+        assert [f.value for f in facts] == [(offset + 1) * 1000000]
+        facts.extend(
+            _fact(name, f"{year}-01-01", f"{year}-12-31", value)
+            for year in (2023, 2024)
+            for name, value in (
+                ("revenue", 100),
+                ("net_income", 10),
+                ("cfo", 15),
+                ("gross_profit", 60),
+            )
+        )
+        metrics, _ = fundamentals(facts, [_SUBJECT], WindowV3.FY, {})
+        charts = [s for s in overview(metrics) if s.plot != "spark"]
+        assert _series(charts, "fcf")[-1].value == 14 - offset
+        assert {s.unit for s in charts if s.panel_id == "overview_scale"} == {"百万USD", "%"}
+        assert {s.unit for s in charts if s.panel_id == "overview_profitability"} == {"%", "pp"}
+        assert {s.metric_id for s in charts if s.role == "yoy"} == {"revenue", "net_income"}
+        traces: Traces = {}
+        peers, _ = fundamentals(facts, [_SUBJECT], WindowV3.FY, traces, peers=True)
+        scores = {s.metric_id: s.points[-1] for s in peers if s.panel_id == "peer_quality"}
+        assert scores["financial_quality"].value == scores["margin_stability"].value == 0
+        assert scores["cash_conversion"].value == 150
+        assert len(traces[scores["financial_quality"].calculation_id].inputs) == 4
+        assert scores["valuation_context"].value is None
+
+
+def test_exchange_holidays_keep_history_but_missing_session_resets():
+    import exchange_calendars
+
+    from stock_assistant.modules.research.finance_market import _discontinuous
+
+    bars = synthetic_bars("demo", _NOW)
+    for subject, exchange in (("XNAS:NVDA", "XNYS"), ("XSHE:000001", "XSHG")):
+        sessions = exchange_calendars.get_calendar(exchange)
+        daily = [bar for bar in bars if sessions.is_session(bar.day)][-100:]
+        _, series, gaps = market(subject, daily, WindowV3.DAY, {}, as_of=_NOW)
+        assert "non_contiguous_trading_days" not in gaps
+        assert _series(series, "ma60", "ma60")[59].value is not None
+        assert _series(series, "percentile")[49].value is not None
+        _, broken, gaps = market(subject, daily[:-2] + daily[-1:], WindowV3.DAY, {}, as_of=_NOW)
+        assert "non_contiguous_trading_days" in gaps
+        assert _series(broken, "ma60", "ma60")[-1].value is None
+    start = date(2026, 1, 1)
+    assert not _discontinuous(start, start + timedelta(days=10), WindowV3.DAY, None)
+    assert _discontinuous(start, start + timedelta(days=11), WindowV3.DAY, None)

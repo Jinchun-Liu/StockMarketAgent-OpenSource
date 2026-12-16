@@ -176,12 +176,30 @@ def _volatility(samples: list[Fact], annual: int) -> Decimal:
     return (variance * annual).sqrt() * 100
 
 
+def _sessions(subject: str, timezone: str, bars: list[PriceBarV3]) -> set[date] | None:
+    if not bars or subject.startswith("demo-"):
+        return None
+    exchange = {"XNAS": "XNYS", "XNYS": "XNYS", "XSHG": "XSHG", "XSHE": "XSHG"}.get(
+        subject.partition(":")[0]
+    ) or {"America/New_York": "XNYS", "Asia/Shanghai": "XSHG"}.get(timezone)
+    if not exchange:
+        return None
+    import exchange_calendars
+
+    calendar = exchange_calendars.get_calendar(exchange)
+    first = min(b.day for b in bars)
+    last = max(b.day for b in bars)
+    if first < calendar.first_session.date() or last > calendar.last_session.date():
+        return None
+    return {session.date() for session in calendar.sessions_in_range(first, last)}
+
+
 def _discontinuous(prev: date, day: date, window: WindowV3, calendar: set[date] | None) -> bool:
-    if window == WindowV3.WEEK:
+    if window == WindowV3.WEEK or calendar is None:
         return (day - prev).days > 10
     cursor = prev + timedelta(days=1)
     while cursor < day:
-        if cursor in calendar if calendar is not None else cursor.weekday() < 5:
+        if cursor in calendar:
             return True
         cursor += timedelta(days=1)
     return False
@@ -219,6 +237,8 @@ def market(
         )
         if not candles:
             return [], [], ["market_display_not_granted"]
+        if window == WindowV3.DAY and calendar is None:
+            calendar = _sessions(subject, timezone, candles)
         series = _indicators(
             subject, candles, window, traces, currency, calendar, breaks or set(), gaps
         )

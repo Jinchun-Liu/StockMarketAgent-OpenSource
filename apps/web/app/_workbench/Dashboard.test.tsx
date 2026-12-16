@@ -125,3 +125,21 @@ describe("财经Agent dashboard", () => {
     expect(ask).toHaveBeenCalledWith("NVDA 英伟达");
   });
 });
+
+it("localizes missing values and switches between facts from the same disclosure",async()=>{
+  const sources=["sec:1","sec:2"].map(evidence_id=>({evidence_id,source_id:"sec-edgar",
+    title:"NVDA 10-Q",url:null,locator:"table",disclosed_at:report.as_of,known_at:report.as_of,retrieved_at:report.as_of}));
+  vi.stubGlobal("fetch",vi.fn(async (path:string)=>path.includes("/evidence/") ?
+    reply({evidence_id:"sec:1",section_path:["Item 2"],revision_chain:[],excerpt:"原始披露"}) :
+    reply({...base,view:"overview",sources,gaps:["source_unavailable assets","not_applicable"],series:[
+      {panel_id:"overview_spark",metric_id:"fcf",label:"自由现金流",role:"value",subject_ref:"XNAS:NVDA",
+        plot:"spark",points:[{...point,value:null,is_missing:true,incomparable_reason:"source_unavailable"}]}]})));
+  show("overview");
+  expect(await screen.findByText("暂无数据")).toBeVisible();
+  expect(screen.getByText("资产总额 · 暂无可用来源")).toBeVisible();
+  expect(screen.queryByText(/source_unavailable|not_applicable/)).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:/NVDA 10-Q/}));
+  const select=await screen.findByRole("combobox",{name:/原始证据/});
+  fireEvent.change(select,{target:{value:"sec:2"}});
+  expect(select).toHaveValue("sec:2");
+});

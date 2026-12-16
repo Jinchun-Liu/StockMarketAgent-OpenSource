@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { explain, filings, Gaps } from "./financePresentation";
 import { FinanceContext } from "./FinanceContext";
 import { analysisPath, matchesSnapshot, type AnalysisPageV3, type FinancePoint, type Query, type Report, type View } from "./financeTypes";
 import { Lab } from "./Lab";
@@ -29,12 +30,13 @@ function Highlights({page, select}: {page: AnalysisPageV3; select: (point: Finan
     const source = page.sources.find(source => last.evidence_ids?.includes(source.evidence_id));
     return <Card key={[s.panel_id,s.subject_ref,s.metric_id].join("/")}>
       <small>{s.label} · {last.period}</small>
-      <Button variant="ghost" onClick={() => select(last)}>{last.value ?? last.incomparable_reason ?? "暂无披露"} {last.unit}</Button>
+      <Button variant="ghost" onClick={() => select(last)}>{last.value === null ? "暂无数据" : last.value + " " + last.unit}</Button>
+      {last.value === null && <small>{explain(last.incomparable_reason) || "尚无披露"}</small>}
       <Spark series={s.plot === "spark" ? s : {...s,plot:"spark"}} onPoint={select}/>
       {changes.map(change => {
         const p = change.points.find(item => item.period === last.period);
         return p && <button key={change.role} className="quiet" onClick={() => select(p)}>
-          {change.role === "yoy" ? "同比" : change.role === "qoq" ? "环比" : "变化"} {p.value ?? p.incomparable_reason} {p.unit}
+          {change.role === "yoy" ? "同比" : change.role === "qoq" ? "环比" : "变化"} {p.value === null ? explain(p.incomparable_reason) : p.value + " " + p.unit}
         </button>;
       })}
       <small>{source?.source_id ?? s.subject_ref} · {labels[page.data_authenticity]}</small>
@@ -62,7 +64,7 @@ export function Dashboard(props: Props) {
 
 function Snapshot({report, latest, view, query, reader, navigate, onVersion, onCreated}: Props & {query: Query}) {
   const [cursor, setCursor] = useState("");
-  const [selection, select] = useState<FinancePoint | string>();
+  const [selection, select] = useState<FinancePoint | string | string[]>();
   const resource = useResource<AnalysisPageV3>(analysisPath(report,query,cursor), true);
   const data = resource.data;
   const page = data && matchesSnapshot(data, report, query) ? data : undefined;
@@ -87,9 +89,9 @@ function Snapshot({report, latest, view, query, reader, navigate, onVersion, onC
           <ScrollArea><div className="fa-events">
             {Array.from({length:latest}, (_,i) => <Button key={i} aria-pressed={i+1 === report.version}
               onClick={() => onVersion(i+1)}>报告 v{i+1}</Button>)}
-            {page?.sources.filter(source => source.disclosed_at).map(source =>
-              <Button key={source.evidence_id} onClick={() => select(source.evidence_id)}>
-                {source.disclosed_at!.slice(0,10)} · {source.title}
+            {filings(page?.sources ?? []).map(group =>
+              <Button key={group.key} onClick={() => select(group.ids)}>
+                {group.date} · {group.title}
               </Button>)}
           </div></ScrollArea>
         </Card>}
@@ -97,7 +99,7 @@ function Snapshot({report, latest, view, query, reader, navigate, onVersion, onC
         {!page && !resource.error && !data && view !== "memo" && <Skeleton/>}
         {data?.schema_version === "3.1" && !page && <p role="alert">分析快照与所选报告不一致，请重新打开。</p>}
         {legacy && view !== "memo" && <p>此版本没有可读取的分析快照。</p>}
-        {page && !legacy && !missingMarket && page.gaps.map(gap => <p className="fa-gap" key={gap}>{gap}</p>)}
+        {page && !legacy && !missingMarket && <Gaps gaps={page.gaps}/>}
         {view === "lab" && <Lab {...(subject ? {subject} : {})} {...(page && !legacy ? {page} : {})}
           onPoint={select} onCreated={onCreated}/>}
         {missingMarket && view === "market" && <Card className="fa-denied">
@@ -106,7 +108,7 @@ function Snapshot({report, latest, view, query, reader, navigate, onVersion, onC
           <Button variant="default" onClick={() => navigate("lab")}>导入 CSV/XLSX 日线数据解锁 K 线与回撤分析</Button>
         </Card>}
         {page && !legacy && view === "overview" && <Highlights page={page} select={select}/>}
-        {page && !legacy && view === "market" && page.market && <MarketChart page={page} onPoint={select}/>}
+        {page && !legacy && view === "market" && page.market && <MarketChart page={page} onPoint={select} onDisclosure={select}/>}
         {page && !legacy && view !== "lab" && view !== "memo" && page.status !== "unavailable" &&
           <FinancePlots page={page} onPoint={select}/>}
         {view === "overview" && !showReader && <Card className="fa-brief">

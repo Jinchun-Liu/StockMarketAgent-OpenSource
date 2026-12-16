@@ -14,7 +14,7 @@ from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research import finance_lab, finance_market, finance_metrics
 from stock_assistant.modules.research.finance_math import Trace, Traces, key
-from stock_assistant.modules.research.finance_pages import batches, page
+from stock_assistant.modules.research.finance_pages import batches, overview, page
 from stock_assistant.modules.research.v3_corpus import visible_disclosures
 from stock_assistant.modules.research.v3_directive import resolve_directive
 from stock_assistant.modules.research.v3_evidence import source_ids, validate_bindings
@@ -153,6 +153,10 @@ async def prepare(
                 ],
             )
     pages: Pages = []
+    filing_refs: dict[str, list[str]] = {}
+    for fact in facts:
+        if fact.url:
+            filing_refs.setdefault(fact.url, []).append(fact.evidence_id)
 
     def add(
         view: str,
@@ -168,6 +172,16 @@ async def prepare(
         overhead += sum(len(g.encode()) + 4 for g in gaps or []) + len(
             str(fields.get("formula", "")).encode()
         )
+        if market:
+            # One event per filing on the bar, all of its facts in the source selector.
+            refs = list(
+                dict.fromkeys(
+                    ref
+                    for bar in market.bars
+                    for eid in bar.evidence_ids + bar.event_ids
+                    for ref in filing_refs.get(sources[eid].url or "", [eid])
+                )
+            )
         packed = batches(series or [], sources, refs or [], overhead=overhead)
         if market:
             # Bars and their indicators must stay together, including all event references.
@@ -188,7 +202,6 @@ async def prepare(
                         window,
                         market=market.model_copy(update={"bars": bars}),
                         series=aligned,
-                        refs=[eid for b in bars for eid in b.evidence_ids + b.event_ids],
                         gaps=gaps,
                     )
                 return
@@ -257,29 +270,7 @@ async def prepare(
                 else ([], ["source_unavailable"])
             )
             if view == "fundamentals" and window == f.WindowV3.FY:
-                core = [
-                    s
-                    for s in metrics
-                    if s.panel_id in {"income", "profitability", "cashflow"}
-                    and s.metric_id
-                    in {"revenue", "net_income", "gross_margin", "net_margin", "cfo", "fcf"}
-                    and s.role in {"value", "yoy", "delta_pp"}
-                ]
-                spark = [
-                    s.model_copy(
-                        update={
-                            "plot": "spark",
-                            "panel_id": "overview_spark",
-                            "points": [
-                                p.model_copy(update={"chart_point_id": "spark:" + p.chart_point_id})
-                                for p in s.points
-                            ],
-                        }
-                    )
-                    for s in core
-                    if s.role == "value"
-                ]
-                add("overview", series=spark + core, refs=memo[:128])
+                add("overview", series=overview(metrics), refs=memo[:128])
             add(view, window, series=metrics, gaps=gaps)
     lab = await _lab(db, lease, traces)
     if not lab:
@@ -409,7 +400,6 @@ async def prepare(
                 interval,
                 market=template.model_copy(update={"bars": block, "interval": interval}),
                 series=list(aligned.values()),
-                refs=[eid for bar in block for eid in bar.evidence_ids + bar.event_ids],
                 gaps=gaps,
             )
     for ref, trace in traces.items():

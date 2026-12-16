@@ -183,6 +183,15 @@ class Runtime:
         self.methods = Methods(request.method_preferences)
         self.subjects = [s.ref for s in request.subjects]
         self.sources = request.allowed_sources or ["synthetic-disclosures"]
+        self.external_only = (
+            bool(self.subjects)
+            and not request.material_refs
+            and all(
+                ref.startswith(("XNAS:", "XNYS:", "XSHG:", "XSHE:"))
+                and tools.lookup_document(ref, self.now, allowed_sources=self.sources) is None
+                for ref in self.subjects
+            )
+        )
         self.lessons = lessons
         self.breakdowns: dict[str, tuple[str, ...]] = {}
         self.evidence: dict[str, v.EvidenceDrilldownV3] = {}
@@ -262,6 +271,15 @@ class Runtime:
         ) and name != "read_material":
             # The new sources are sealed before planning. Never backfill a real
             # issuer with facts from the demonstration corpus.
+            return False
+        if self.external_only and name in {
+            "search_disclosures",
+            "read_evidence_table",
+            "get_period_metric",
+            "check_breakdown",
+            "calc_financial_metric",
+            "compare_peers",
+        }:
             return False
         plugin = PLUGINS[name]
         if plugin not in self.permissions.enabled_plugin_ids:

@@ -55,15 +55,13 @@ _PANELS = {
     "cashflow": ("cfo", "capex", "fcf", "investing_cf", "financing_cf"),
     "profitability": ("gross_margin", "net_margin", "roe", "cash_conversion"),
 }
-_QUALITY = {
-    "business_quality": "商业模式与业务质量",
-    "financial_quality": "财务质量与持续性",
-    "competitive_durability": "竞争优势与耐久性",
-    "management_and_capital_allocation": "管理层与资本配置",
-    "valuation_context": "历史估值位置",
-    "risk_resilience": "风险韧性与可证伪性",
-}
-_LABELS.update(_QUALITY)
+_LABELS.update(
+    {
+        "financial_quality": "营收与盈利增长质量(同比较低值)",
+        "margin_stability": "毛利率稳定性(同比绝对差)",
+        "valuation_context": "估值数据完备度",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,16 +381,30 @@ class _Builder:
                 unit="%",
                 plot="scatter",
             )
-        for name in _QUALITY:
-            self.emit(
-                period,
-                "peer_quality",
-                name,
-                row.get(name),
-                unit="分",
-                plot="radar",
-                reason="quality_assessment_unavailable",
+        # Same observable dimensions as the report, with each period's own evidence.
+        profit_growth = (
+            _pct(row["net_income"], prior["net_income"], growth=True)
+            if "net_income" in row and "net_income" in prior
+            else None
+        )
+        quality = None
+        if growth and profit_growth:
+            quality = _Value(
+                min(growth.amount, profit_growth.amount),
+                growth.leaves + profit_growth.leaves,
+                f"min({growth.expression},{profit_growth.expression})",
             )
+        stability = None
+        if "gross_margin" in row and "gross_margin" in prior:
+            delta = _difference(row["gross_margin"], prior["gross_margin"])
+            stability = _Value(abs(delta.amount), delta.leaves, f"abs({delta.expression})")
+        for name, item, unit, reason in (
+            ("financial_quality", quality, "%", "缺少同口径营收或净利润正基期"),
+            ("margin_stability", stability, "pp", "缺少两期可比毛利率"),
+            ("cash_conversion", row.get("cash_conversion"), "%", "缺少同期经营现金流或正净利润"),
+            ("valuation_context", None, "分", "valuation_inputs_unavailable"),
+        ):
+            self.emit(period, "peer_quality", name, item, unit=unit, reason=reason)
 
 
 def prior_period(

@@ -8,6 +8,7 @@ import { base64, materialLimit, selection, version, type Material, type Request,
 import { api, ApiError, Dialog, message, Pending, sessions, useResource, type Schema } from "./shared";
 import { bindingQuery, preview, type AnalysisPageV3, type FinancePoint, type LabPreviewV3 } from "./financeTypes";
 import { inspection, LabMapping, validateMapping } from "./LabMapping";
+import { Gaps } from "./financePresentation";
 import { LabResults } from "./LabResults";
 import styles from "./Lab.module.css";
 
@@ -211,7 +212,7 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
         <label>工作表<select value={mapping.table_id ?? ""} onChange={e => inspect(selected, e.target.value)}>
           {inspected.tables.map(id => <option key={id}>{id}</option>)}
         </select></label>
-        {inspected.gaps.map(gap => <p key={gap}>{gap}</p>)}
+        <Gaps gaps={inspected.gaps}/>
         {selected.skipped_ranges?.map(range => <p key={range}>已排除 {range}</p>)}
         {mapping.columns.length > 0 && <>
           <LabMapping mapping={mapping} locked={!!subject} update={update} />

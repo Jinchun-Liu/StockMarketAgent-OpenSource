@@ -291,3 +291,70 @@ async def test_at18_raw_text_revoked_at_final_checkpoint(monkeypatch: pytest.Mon
     await worker._investigate(repo, lease)
     _, _, evidence = repo.publish.await_args.args
     assert evidence and all(e.redacted and not e.table_preview and not e.excerpt for e in evidence)
+
+
+async def test_heartbeat_stops_research_on_lost_lease(monkeypatch):
+    import asyncio
+
+    lease = _lease()
+    repo = AsyncMock()
+    repo.renew.side_effect = worker.StaleLease
+    stopped = asyncio.Event()
+
+    async def research(*args):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(worker.asyncio, "sleep", sleep)
+    monkeypatch.setattr(worker, "_research", research)
+    with pytest.raises(worker.StaleLease):
+        await worker._investigate(repo, lease)
+    sleep.assert_awaited_once_with(30)
+    repo.renew.assert_awaited_once_with(lease)
+    assert stopped.is_set()
+
+
+def test_external_runtime_omits_empty_tools():
+    from stock_assistant.modules.research.v3_harness_runtime import Runtime
+
+    assert worker.ResponsesSettings.model_fields["timeout"].default == 165
+    for symbol in ("XNAS:NVDA", "XNYS:IBM", "XSHE:999999"):
+        lease = _lease()
+        request = lease.session.request
+        request.subjects[0] = request.subjects[0].model_copy(update={"ref": symbol})
+        runtime = Runtime(request, lease.principal.permissions, [], None, None, None, ())
+        assert runtime.allowed("load_method")
+        assert not any(
+            runtime.allowed(name)
+            for name in (
+                "search_disclosures",
+                "read_evidence_table",
+                "get_period_metric",
+                "check_breakdown",
+                "calc_financial_metric",
+                "compare_peers",
+            )
+        )
+
+
+async def test_renew_checks_fence_before_extending_the_same_run(monkeypatch):
+    from stock_assistant.platform.db import research_v3
+
+    lease = _lease()
+    engine = MagicMock()
+    db = engine.begin.return_value.__aenter__.return_value
+    repo = research_v3.PostgresResearchV3(engine)
+    fence, write = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(research_v3, "fence", fence)
+    monkeypatch.setattr(research_v3, "write", write)
+    await repo.renew(lease)
+    fence.assert_awaited_once_with(db, lease)
+    assert write.await_args.kwargs == {"run": lease.session.run_id}
+    assert "lease_expires_at" in write.await_args.args[1]
+    fence.side_effect = worker.StaleLease
+    with pytest.raises(worker.StaleLease):
+        await repo.renew(lease)
+    write.assert_awaited_once()

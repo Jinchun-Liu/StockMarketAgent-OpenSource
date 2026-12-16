@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { calibrationAccept, calibrationPath, type AnalysisPageV3, type DataAuthenticityLabelV3 } from "./financeTypes";
+import { Gaps } from "./financePresentation";
 import { FinancePlots } from "./plots";
 import { Citation } from "./Provenance";
 import { Pending, stamp, useResource } from "./shared";
@@ -37,7 +38,7 @@ function CalibrationResults({view, cohort, children}: {
   }
   return <>
     <small>全部记录 · 截点 {stamp(page.as_of)}（上海）</small>
-    {page.gaps.map(gap => <p key={gap}>{gap}</p>)}
+    <Gaps gaps={page.gaps}/>
     {page.status !== "unavailable" && <>
       <FinancePlots page={page} onPoint={point => setIds(point.evidence_ids ?? [])}/>
       {!!ids.length && <Sheet title="复盘依据" onClose={() => setIds([])}>

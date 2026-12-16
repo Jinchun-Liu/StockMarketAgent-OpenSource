@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { explain } from "../financePresentation";
 import { panelsOf, raw, rowsOf, type Panel, type PlotProps, type SelectPoint, type Series } from "./model";
 import styles from "./plots.module.css";
 
@@ -60,7 +61,11 @@ function Plot({panel,onPoint}:{panel:Panel;onPoint:SelectPoint}) {
     return series.filter(s=>s.plot!=="table");
   })();
   const risk=id==="market_risk";
-  const split=id==="peer_metrics" && new Set(series.map(s=>s.points.at(-1)?.period)).size>1;
+  const unscored = id==="peer_quality" ? [...new Set(series.flatMap(s=>{
+    const last = s.points.at(-1);
+    return last?.value===null ? [s.subject_ref+" · "+s.label+" · "+explain(last.incomparable_reason)] : [];
+  }))] : [];
+  const split=(id==="peer_metrics" || id==="peer_quality") && new Set(series.map(s=>s.points.at(-1)?.period)).size>1;
   return <figure className={styles.panel} data-chart={kind}>
     <figcaption>{title}</figcaption>
     {split && <p>财期未对齐，请按原表期间逐家核对。</p>}
@@ -75,6 +80,7 @@ function Plot({panel,onPoint}:{panel:Panel;onPoint:SelectPoint}) {
     </select>}
     {mix && <button type="button" onClick={()=>setTree(!tree)}>{tree ? "环形图" : "矩形树图"}</button>}
     {!table && <Graphic series={items} tree={tree} onPoint={onPoint}/>}
+    {unscored.map(reason=><div key={reason}><small>未评分 · {reason}</small></div>)}
     <details open={table || id==="calibration"}>
       <summary>等价数据表 · {rows.length} 项</summary>
       <div className={styles.scroll} tabIndex={0} role="region" aria-label={title+"原值"}>

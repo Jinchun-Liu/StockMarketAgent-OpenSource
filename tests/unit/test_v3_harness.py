@@ -312,6 +312,12 @@ async def test_live_finance_binds_both_views_and_rejects_unsupported_free_text()
 
     def handler(request):
         data = json.loads(request.content)
+        assert request.extensions["timeout"]["connect"] == 10
+        assert request.extensions["timeout"]["read"] == 165
+        assert data["max_output_tokens"] == 12288
+        assert [tool["name"] for tool in data["tools"]] == ["load_method"]
+        assert "verified numbers" in data["instructions"]
+        assert "valuation_boundary" in data["instructions"]
         context = json.loads(data["input"][0]["content"])["finance_context"]
         ratio = next(x for x in context if x["label"].endswith("毛利率"))
         valid = dict(

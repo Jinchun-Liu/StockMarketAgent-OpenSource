@@ -8,6 +8,14 @@ function datum(row: Row, value: Datum["value"] = numberOf(row.point)): Datum {
   return { name: row.point.label, point: row.point, tip: tip(row), value };
 }
 
+function peerLabel({series, point}: Row) {
+  const end = point.period.split("/").at(-1) ?? point.period;
+  const period = /^\d{4}-\d{2}-\d{2}$/.test(end)
+    ? series.window === "fy" ? "FY" + end.slice(0,4) : end.slice(0,7)
+    : end;
+  return [series.subject_ref.split(":").at(-1), period].join(" · ");
+}
+
 function paired(rows: Row[]) {
   const matches = (r: Row) => JSON.stringify([r.series.subject_ref, r.point.period, r.point.series]);
   const ys = new Map(rows.filter(r => r.series.role === "y").map(r => [matches(r), r]));
@@ -15,7 +23,7 @@ function paired(rows: Row[]) {
     const y = ys.get(matches(x));
     if (!y) return [];
     const a = numberOf(x.point), b = numberOf(y.point);
-    return a === null || b === null ? [] : [{ ...datum(x, [a,b]), name: x.series.subject_ref,
+    return a === null || b === null ? [] : [{ ...datum(x, [a,b]), name: peerLabel(x), subject:x.series.subject_ref,
       tip: tip(x) + "\n" + tip(y) }];
   });
 }
@@ -66,18 +74,25 @@ export function optionsFor(input: Series[], colors: Palette, tree = false): ECha
   }
   if (plot === "scatter") {
     const data=paired(rows);
-    if (new Set(data.map(d=>d.name)).size < 2) return "至少需要两家具有可比增速和利润率的公司";
+    if (new Set(data.map(d=>d.subject)).size < 2) return "至少需要两家具有可比增速和利润率的公司";
     return {...base,xAxis:{...value,name:"营收同比",nameLocation:"middle",nameGap:23},yAxis:{...value,name:"净利率"},
       series:[{type:"scatter",symbolSize:14,data,label:{show:true,position:"top",color:ink,formatter:"{b}"},
         markLine:{silent:true,symbol:"none",label:{show:false},data:[{xAxis:0},{yAxis:0}]}}]};
   }
   if (plot === "heatmap") {
-    const xs=unique(rows.map(r=>r.point.period)), ys=unique(rows.map(r=>r.point.series ?? r.series.label));
-    return {...base,xAxis:category(xs),yAxis:category(ys),
+    // Pre-v3.1 polish snapshots used the issuer and column ID as coordinates.
+    const names = new Map(input.map(s=>[s.metric_id,s.label]));
+    const column = ({point,series}:Row) => point.series===series.subject_ref
+      ? names.get(point.period) ?? point.period : point.period;
+    const row = ({point,series}:Row) => !point.series || point.series===series.subject_ref ? series.label : point.series;
+    const xs=unique(rows.map(column)), ys=unique(rows.map(row));
+    return {...base,xAxis:{...category(xs),axisLabel:{color:muted,interval:0,rotate:xs.length>5 ? 45 : 0}},
+      yAxis:{...category(ys),inverse:true},
       visualMap:{show:false,min:-1,max:1,inRange:{color:[red,surface,blue]}},
-      series:[{type:"heatmap", data:rows.flatMap(r=>{
+      series:[{type:"heatmap", label:{show:true,formatter:({value}:{value:number[]})=>value[2]?.toFixed(2),
+        color:ink,backgroundColor:surface,padding:[1,2]}, data:rows.flatMap(r=>{
         const v=numberOf(r.point);
-        return v===null ? [] : [datum(r,[xs.indexOf(r.point.period),ys.indexOf(r.point.series ?? r.series.label),v])];
+        return v===null ? [] : [datum(r,[xs.indexOf(column(r)),ys.indexOf(row(r)),v])];
       })}]};
   }
   if (plot==="boxplot") {
@@ -90,8 +105,30 @@ export function optionsFor(input: Series[], colors: Palette, tree = false): ECha
     return {...base,xAxis:category(input.map(s=>s.label)),yAxis:value,series:[{type:"boxplot",data}]};
   }
   if (id==="peer_metrics" || id==="peer_quality" || id==="lab_category" || plot==="radar") {
-    return {...base,xAxis:value, yAxis:category(rows.map(r=>id==="lab_category" ? r.point.label : [r.series.subject_ref,r.point.label,r.point.period].join(" "))),
+    if (id==="lab_category") return {...base,xAxis:value,yAxis:category(rows.map(r=>r.point.label)),
       series:[{type:"bar",barMaxWidth:21,data:rows.map(r=>datum(r))}]};
+    const quality = id==="peer_quality" || plot==="radar";
+    const recent = input.flatMap(series => {
+      const last = series.points.findLastIndex(p=>numberOf(p)!==null);
+      const end = last<0 ? series.points.length : last+1;
+      return series.points.slice(Math.max(0,end-(quality ? 1 : 3)),end).map(point=>({series,point}));
+    });
+    const categories = unique(recent.map(peerLabel));
+    const measured = recent.filter(r=>numberOf(r.point)!==null);
+    const metrics = unique(measured.map(r=>r.series.metric_id));
+    const units = unique(measured.map(r=>r.series.unit));
+    return {...base,xAxis:units.map(name=>({...value,name})),
+      yAxis:{...category(categories),axisLabel:{color:muted,interval:0}},
+      series:metrics.map(metric=>{
+        const values = recent.filter(r=>r.series.metric_id===metric);
+        const byIssuer = new Map(values.map(r=>[peerLabel(r),r]));
+        const s = values[0]?.series;
+        return {type:"bar",name:s?.label + (quality ? " · " + s?.unit : ""),barMaxWidth:21,xAxisIndex:units.indexOf(s?.unit ?? ""),
+          data:categories.map(label=>{
+            const row=byIssuer.get(label);
+            return row ? datum(row) : null;
+          })};
+      })};
   }
   const binKeys = id==="calibration" && unique(rows.map(r=>r.point.series)).length>1;
   const key = (p:Point) => binKeys ? p.series ?? p.period : plot==="histogram" ? p.label : p.period;
@@ -113,12 +150,14 @@ export function optionsFor(input: Series[], colors: Palette, tree = false): ECha
   const units=unique(input.map(s=>s.unit));
   if (units.length>2) return "涉及多个不同量纲，请按单位核对原表";
   const zoom=periods.length>16;
-  return {...base,xAxis:category(periods),yAxis:units.map(name=>({...value,name})),
+  const fiscal = first.window==="fy" && periods.every(p=>/^\d{4}-\d\d-\d\d\/\d{4}-\d\d-\d\d$/.test(p));
+  const axisPeriods = fiscal ? periods.map(p=>"FY"+p.slice(11,15)) : periods;
+  return {...base,xAxis:category(axisPeriods),yAxis:units.map(name=>({...value,name})),
     ...(zoom && {dataZoom:[{type:"inside"},{type:"slider",height:17,bottom:2,showDetail:false}]}),
     series:lines.map(s=>{
       const points = new Map(s.points.map(point=>[key(point),point]));
       return {type:["bar","histogram"].includes(s.plot) ? "bar" : "line",
-        name:s.label, yAxisIndex:units.indexOf(s.unit), connectNulls:false, barMaxWidth:36,
+        name:s.label + (s.role==="yoy" ? "同比" : s.role==="delta_pp" ? "变动" : ""), yAxisIndex:units.indexOf(s.unit), connectNulls:false, barMaxWidth:36,
         ...(s.plot==="histogram" && {barCategoryGap:"0%"}), ...(s.plot==="area" && {areaStyle:{opacity:0.16}}),
         data:periods.map(period=>{const point=points.get(period);return point ? datum({series:s,point}) : null;})};
     })};

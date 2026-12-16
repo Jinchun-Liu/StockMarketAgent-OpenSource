@@ -97,3 +97,24 @@ async def test_n04a01_uncertain_delivery_holds_without_reissue(error, monkeypatc
     model.reserve.assert_awaited_once()
     model.hold.assert_awaited_once_with("first")
     model.settle.assert_not_awaited()
+
+
+@pytest.mark.parametrize("cached", [None, False, "1", 1.5])
+async def test_nullable_cache_only_accepts_null_as_zero(cached):
+    model = adapter()
+    assert (model.timeout, model.max_output_tokens) == (165.0, 12288)
+    usage = {
+        "input_tokens": 100,
+        "output_tokens": 2,
+        "input_tokens_details": {"cached_tokens": cached},
+    }
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"usage": usage}))
+    async with httpx.AsyncClient(transport=transport) as client:
+        if cached is None:
+            await model._send(client, AsyncMock(), {}, monotonic() + 5)
+            model.settle.assert_awaited_once_with("first", Decimal("0.000210"))
+            model.hold.assert_not_awaited()
+        else:
+            with pytest.raises(ProviderFailure, match="AMBIGUOUS_HOLD"):
+                await model._send(client, AsyncMock(), {}, monotonic() + 5)
+            model.hold.assert_awaited_once_with("first")

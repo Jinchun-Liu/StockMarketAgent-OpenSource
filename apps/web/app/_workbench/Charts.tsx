@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import type { components } from "@/lib/api/openapi.generated";
+import { explain } from "./financePresentation";
 import styles from "./Charts.module.css";
 
 type Spec = components["schemas"]["ControlledChartSpecV3"];
@@ -31,7 +32,7 @@ const display = (value: string | null, signed = false) => {
   return signed && Number(value) > 0 && !value.startsWith("+") ? `+${value}` : value;
 };
 const direction = (n: number) => n < 0 ? styles.down : n > 0 ? styles.up : "";
-const status = (p: Point) => p.incomparable_reason ? `不可比 · ${p.incomparable_reason}` :
+const status = (p: Point) => p.incomparable_reason ? `不可比 · ${explain(p.incomparable_reason)}` :
   p.is_missing ? "缺失" : p.is_corrected ? "已更正" : "";
 const aria = (p: Point) => [p.label, p.period, display(p.value), p.unit, status(p)].join(" ");
 

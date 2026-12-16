@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { analysisPath, matchesSnapshot, type AnalysisPageV3, type AnalysisSourceV3, type FinancePoint, type Report } from "./financeTypes";
+import { explain, Gaps } from "./financePresentation";
 import { SourceTable } from "./ReaderValues";
 import { Pending, sessions, stamp, useResource, type Schema } from "./shared";
 import { Button, Separator, Sheet } from "./ui";
@@ -59,15 +60,15 @@ function Evidence({report, id, source}: {report: Report; id: string; source: Ana
 }
 
 export function Provenance({report, page, selection, close}: {
-  report: Report; page: AnalysisPageV3; selection: FinancePoint | string; close: () => void;
+  report: Report; page: AnalysisPageV3; selection: FinancePoint | string | string[]; close: () => void;
 }) {
   const [cursor, setCursor] = useState("");
   const [chosen, choose] = useState("");
-  const point = typeof selection === "string" ? null : selection;
+  const point = typeof selection === "string" || Array.isArray(selection) ? null : selection;
   const query = {view:"trace" as const, ref: point?.calculation_id ?? ""};
   const resource = useResource<AnalysisPageV3>(query.ref ? analysisPath(report, query, cursor) : null, true);
   const trace = resource.data && matchesSnapshot(resource.data, report, query) ? resource.data : null;
-  const ids = typeof selection === "string" ? [selection] : [...new Set([
+  const ids = typeof selection === "string" ? [selection] : Array.isArray(selection) ? selection : [...new Set([
     ...(selection.evidence_ids ?? []), ...("event_ids" in selection ? selection.event_ids : []),
     ...(trace?.sources.map(source => source.evidence_id) ?? []),
   ])];
@@ -76,18 +77,18 @@ export function Provenance({report, page, selection, close}: {
   return <Sheet title="原文与公式" onClose={close}>
     <small>报告 v{report.version} · {stamp(report.as_of)}（上海）</small>
     {point && <h3>{"day" in point ? point.day + " · " + point.close :
-      point.label + " · " + (point.value ?? point.incomparable_reason ?? "缺失") + " " + point.unit}</h3>}
+      point.label + " · " + (point.value ?? (explain(point.incomparable_reason) || "缺失")) + " " + point.unit}</h3>}
     {query.ref && !trace && (resource.data ? <p role="alert">复算记录与当前版本不一致</p> : <Pending resource={{error:resource.error, reload:cursor ? () => setCursor("") : resource.reload}}/>)}
     {trace && <>
       <p>{trace.calculation_id}</p><code>{trace.formula}</code>
       {trace.series.map(series => <section key={[series.panel_id,series.subject_ref,series.metric_id,series.role].join("/")}>
         <h3>{series.label}</h3>
         {series.points.map(input => <div key={input.chart_point_id}>
-          {input.period} · {input.label}　{input.value ?? input.incomparable_reason} {input.unit}
+          {input.period} · {input.label}　{input.value ?? explain(input.incomparable_reason)} {input.unit}
           {input.evidence_ids?.map(key => <Button key={key} onClick={() => choose(key)}>{key}</Button>)}
         </div>)}
       </section>)}
-      {trace.gaps.map(gap => <p key={gap}>{gap}</p>)}
+      <Gaps gaps={trace.gaps}/>
       {trace.next_cursor && <Button onClick={() => setCursor(trace.next_cursor!)}>更多计算输入</Button>}
     </>}
     {cursor && <Button onClick={() => setCursor("")}>返回复算首页</Button>}

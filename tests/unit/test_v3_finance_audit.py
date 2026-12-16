@@ -167,6 +167,17 @@ def test_lab_pairwise_histogram_and_duplicate_dates():
     assert (
         matrix["B"][1].value == -1 and matrix["B"][2].incomparable_reason == "insufficient_samples"
     )
+    assert [(p.series, p.period) for row in matrix.values() for p in row] == [
+        (y, x) for y in "bcd" for x in "bcd"
+    ]
+    assert matrix["C"][0].value == matrix["B"][1].value
+    assert [str(p.value) for p in result[0].stats[0].items[:5]] == [
+        "4",
+        "0",
+        "1.00",
+        "1.00",
+        "0.8165",
+    ]
     assert len({s.metric_id for s in series if s.panel_id == "lab_trend"}) == 12
 
 

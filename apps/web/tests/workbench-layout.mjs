@@ -220,13 +220,31 @@ try {
     points:["0.00","25.30","47.80"].map((value,i)=>({schema_version:"3.0", value, label:"营收",
       unit:"元", period:String(2023+i), chart_point_id:"revenue-"+i, evidence_ids:["E1"],
       calculation_id:"calc-"+i, known_at:date, is_missing:false, is_corrected:false, incomparable_reason:null}))};
+  const measures = ["open", "high", "low", "close", "volume"];
+  const matrix = measures.map(label => ({
+    ...series, panel_id:"lab_correlation", metric_id:label, label, unit:"r", plot:"heatmap", window:"sample",
+    points:measures.map(period=>({...series.points[0], period, series:label, label:period, unit:"r",
+      chart_point_id:label+"-"+period, value:label===period ? "1" : "0.5"})),
+  }));
+  const overview = ["百万USD","%","%","pp"].map((unit,i)=>({
+    ...series, panel_id:i<2 ? "overview_scale" : "overview_profitability", unit,
+    plot:i===0 ? "bar" : "line", metric_id:i<2 ? "revenue" : "gross_margin",
+    label:i<2 ? "合成营收" : "合成毛利率", role:["value","yoy","value","delta_pp"][i],
+    points:series.points.map(p=>({...p, unit, chart_point_id:i+"-"+p.chart_point_id})),
+  }));
+  const quality = ["XNAS:DEMO","XNAS:TEST"].flatMap(subject_ref=>["%","pp"].map((unit,i)=>({
+    ...series, subject_ref, panel_id:"peer_quality", metric_id:"quality-"+i, unit,
+    label:i ? "毛利率稳定性" : "盈利现金转化率",
+    points:series.points.map(p=>({...p, unit, period:"FY"+p.period, chart_point_id:subject_ref+i+p.chart_point_id})),
+  })));
   await page.route("**/analyses?**", route => {
     const view = new URL(route.request().url()).searchParams.get("view");
     const market = view === "market" ? {schema_version:"3.1",subject_ref:"demo",source_id:"synthetic-market",
       timezone:"Asia/Shanghai",currency:"CNY",interval:"day",adjustment:"raw",adjustment_version:"1",
       bars:[20,21,22].map(day=>({day:"2026-10-"+day,open:"10.00",high:"11.00",low:"9.00",close:"10.20",
         volume:"1000",known_at:date,calculation_id:"bar-"+day,evidence_ids:["E1"],event_ids:[],incomplete:false}))} : null;
-    return route.fulfill({json:{data:{...finance,view,market,series:market ? [] : [series]}}});
+    const panels = {overview, peers:quality, lab:matrix, market:[]};
+    return route.fulfill({json:{data:{...finance,view,market,series:panels[view] ?? [series]}}});
   });
   for (const width of [390,1280]) {
     await page.setViewportSize({width,height:880});
@@ -244,6 +262,20 @@ try {
       await check();
       await page.screenshot({path:".next/finance-" + width + "-" + (market ? "market" : "fy") + ".png"});
       console.log(width,label,"· live engine / table / both themes OK");
+    }
+  }
+  for (const width of [390,1280]) {
+    await page.setViewportSize({width,height:880});
+    for (const [label, count] of [["总览看板",2],["同行估值",1],["数据实验室",1]]) {
+      if (width < 941) await page.getByRole("button",{name:"打开导航"}).click();
+      await page.getByRole("button",{name:label,exact:true}).click();
+      const charts = page.locator(".fa-snapshot figure[data-chart] svg");
+      await charts.nth(count-1).locator("path").first().waitFor({state:"attached"});
+      assert.equal(await charts.count(),count);
+      if (label==="同行估值") await charts.getByText("DEMO · FY2025",{exact:true}).waitFor();
+      if (label==="数据实验室") assert.equal(await charts.getByText(/^(1\.00|0\.50)$/).count(),25);
+      await check();
+      console.log(width,label,"· rendered financial panels OK");
     }
   }
   assert.deepEqual(errors, []);

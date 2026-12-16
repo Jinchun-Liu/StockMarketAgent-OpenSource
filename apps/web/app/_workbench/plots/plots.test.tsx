@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { AnalysisPageV3 } from "../financeTypes";
 import { FinancePlots, MarketChart } from "./index";
-import { type Palette, type Point, type Series } from "./model";
+import { panelsOf, type Palette, type Point, type Series } from "./model";
 import { optionsFor } from "./options";
 
 const mocks=vi.hoisted(()=>({
@@ -73,4 +73,53 @@ it("mounts candles with a second pane, attributed events, MA switching and clean
   expect(screen.getByRole("button",{name:"MA5"})).toHaveAttribute("aria-pressed","false");
   unmount();
   expect(mocks.remove).toHaveBeenCalled();
+});
+
+it("keeps both overview axes drawable for new and historical panels",()=>{
+  for (const legacy of [true,false]) {
+    const items = ["百万USD","%","%","pp"].map((unit,i)=>({...series,unit,
+      metric_id:String(i),panel_id:legacy ? "core" : i<2 ? "overview_scale" : "overview_profitability",
+      plot:i===0 ? "bar" as const : "line" as const,role:i===1?"yoy":i===3?"delta_pp":"value"}));
+    const panels=panelsOf({...page,view:"overview",series:items});
+    expect(panels.map(p=>p.id)).toEqual(["overview_scale","overview_profitability"]);
+    expect(optionsFor(panels[0]?.series ?? [],colors)).toMatchObject({
+      yAxis:[{name:"百万USD"},{name:"%"}],series:[{type:"bar",yAxisIndex:0},{type:"line",yAxisIndex:1}]});
+    expect(optionsFor(panels[1]?.series ?? [],colors)).toMatchObject({yAxis:[{name:"%"},{name:"pp"}]});
+  }
+});
+
+it("labels both axes and all 25 Pearson cells with their actual coordinates",()=>{
+  const labels=["open","high","low","close","volume"];
+  const matrix=labels.map(row=>({...series,panel_id:"lab_correlation",plot:"heatmap" as const,label:row,
+    points:labels.map(period=>({...point,period,series:row,value:period===row ? "1" : "-0.25"}))}));
+  expect(optionsFor(matrix,colors)).toMatchObject({
+    xAxis:{data:labels},yAxis:{data:labels,inverse:true},
+    series:[{label:{show:true},data:labels.flatMap((_,y)=>labels.map((_,x)=>({value:[x,y,x===y?1:-0.25]})))}],
+  });
+});
+
+it("shows recent fiscal years and groups measured quality by issuer without inventing scores",()=>{
+  const peers=["NVDA","AMD"].map(ticker=>({...series,subject_ref:"XNAS:"+ticker,plot:"bar" as const,
+    points:[2022,2023,2024,2025].map(year=>({...point,period:year+"-01-01/"+year+"-12-31"}))}));
+  expect(optionsFor(peers.map(s=>({...s,panel_id:"peer_metrics"})),colors)).toMatchObject({
+    yAxis:{data:["NVDA · FY2023","NVDA · FY2024","NVDA · FY2025","AMD · FY2023","AMD · FY2024","AMD · FY2025"]}});
+  const quality=peers.flatMap(s=>[s,{...s,metric_id:"margin",label:"毛利率稳定性",unit:"pp"},
+    {...s,metric_id:"valuation",points:s.points.map(p=>({...p,value:null,is_missing:true}))}]);
+  expect(optionsFor(quality,colors)).toMatchObject({yAxis:{data:["NVDA · FY2025","AMD · FY2025"]},
+    series:[{type:"bar",data:[{value:0},{value:0}]},{type:"bar",name:"毛利率稳定性 · pp",xAxisIndex:1}]});
+});
+
+it("opens all evidence for one filing from a single market button",async()=>{
+  observe();
+  const open=vi.fn();
+  const sources=["a","b"].map(evidence_id=>({schema_version:"3.1" as const,evidence_id,source_id:"sec-edgar",
+    title:"NVDA 10-Q",url:"https://www.sec.gov/report",locator:"table",kind:"official_filing" as const,
+    disclosed_at:page.as_of,known_at:page.as_of,retrieved_at:page.as_of}));
+  const bar={schema_version:"3.1" as const,day:point.period,open:"1",high:"2",low:"1",close:"1",volume:"2",
+    incomplete:false,known_at:page.as_of,calculation_id:"b",evidence_ids:["bar"],event_ids:["a","b"]};
+  render(<MarketChart onPoint={vi.fn()} onDisclosure={open} page={{...page,sources,view:"market",
+    market:{schema_version:"3.1",bars:[bar],timezone:"America/New_York",source_id:"csv",subject_ref:"XNAS:NVDA",currency:"USD",
+      interval:"day",adjustment:"raw",adjustment_version:"1"}}}/>);
+  fireEvent.click(screen.getByRole("button",{name:/NVDA 10-Q/}));
+  expect(open).toHaveBeenCalledWith(["a","b"]);
 });

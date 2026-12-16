@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
-from decimal import Decimal, localcontext
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from math import ceil, sqrt
 from statistics import median, stdev
 from typing import Any
@@ -55,6 +55,15 @@ def _number(raw: str, col: f.LabColumnV3) -> Decimal:
     return value * col.multiplier
 
 
+def _stat_value(name: str, value: Decimal | None) -> Decimal | None:
+    if value is None or name not in {"mean", "median", "sample_std"}:
+        return value
+    places = 4 if 0 < abs(value) < 1 else 2
+    with localcontext(FINANCE_CONTEXT) as ctx:
+        ctx.prec = max(ctx.prec, value.adjusted() + places + 2)
+        return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN)
+
+
 def _profiles(
     numeric: list[f.LabColumnV3],
     values: dict[str, dict[str, Decimal]],
@@ -65,6 +74,12 @@ def _profiles(
 ) -> list[f.MetricSeriesV3]:
     columns = [c for c in numeric if values[c.column_id]]
     result = []
+    labels = {
+        c.column_id: c.label
+        if sum(other.label == c.label for other in columns) == 1
+        else f"{c.column_id} · {c.label}"[:256]
+        for c in columns
+    }
     for col in columns:
         cid = col.column_id
         data = values[cid]
@@ -138,7 +153,8 @@ def _profiles(
                     panel="lab_correlation",
                     metric=cid,
                     label=other.label,
-                    period=other.column_id,
+                    period=labels[other.column_id],
+                    group=labels[cid],
                     unit="r",
                     value=correlation,
                     facts=[Fact(subject, cid, Decimal(n), "count", None, at.date(), at, ref)],
@@ -374,7 +390,7 @@ def analyze(
                         label=name,
                         unit=unit,
                         period=table,
-                        value=val,
+                        value=_stat_value(name, val),
                         facts=[
                             Fact(subject, cid, val or Decimal(0), unit, None, at.date(), at, ref)
                         ],
