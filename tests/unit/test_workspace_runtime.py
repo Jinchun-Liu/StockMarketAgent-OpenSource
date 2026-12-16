@@ -545,28 +545,9 @@ def test_compose_targets_are_pinned_isolated_and_loopback_only() -> None:
 
 def test_ci_has_split_unskippable_jobs_and_success_aggregator() -> None:
     repository_root = Path(__file__).resolve().parents[2]
-    workflows = repository_root / ".github" / "workflows"
-    private_ci = workflows / "ci.yml"
-    if not private_ci.exists():
-        # The public distribution ships an offline source gate instead of the private CI.
-        assert (repository_root / "docs/public-source-distribution.md").is_file()
-        assert not (repository_root / "governance/delivery.json").exists()
-        public = yaml.safe_load((workflows / "public-source.yml").read_text(encoding="utf-8"))
-        triggers = public[True]  # PyYAML parses the unquoted "on" key as True.
-        assert triggers == {"push": {"branches": ["main"]}, "pull_request": None}
-        assert public["permissions"] == {"contents": "read"}
-        job = public["jobs"]["public-source"]
-        steps = job["steps"]
-        assert all("if" not in item and not item.get("continue-on-error") for item in [job, *steps])
-        checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
-        assert checkout["with"]["persist-credentials"] is False
-        assert [s["run"] for s in steps if "run" in s] == [
-            "uv sync --frozen --extra dev",
-            "uv run make public-check",
-        ]
-        return
-
-    workflow_text = private_ci.read_text(encoding="utf-8")
+    workflow_text = (repository_root / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
     workflow = yaml.safe_load(workflow_text)
     jobs = workflow["jobs"]
     required_jobs = {
