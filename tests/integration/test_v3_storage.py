@@ -477,6 +477,9 @@ async def test_celery_valkey_outbox_worker_publication(
 async def test_at19_audio_gate_uses_provider_usage_and_holds_unknown_charges(
     repo: PostgresResearchV3, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import base64
+    from struct import pack
+
     import httpx
 
     from stock_assistant.platform.db.v3_access import change_permissions
@@ -484,8 +487,10 @@ async def test_at19_audio_gate_uses_provider_usage_and_holds_unknown_charges(
 
     service = Inputs()
     service.engine = repo.engine
+    recording = bytes.fromhex("1a45dfa380 18538067ff 1549a9668b 448988") + pack(">d", 300_000)
+    encoded = base64.b64encode(recording).decode()
     body = v.TranscriptionRequestV3(
-        schema_version="3.0", audio_base64="YWJj", duration_seconds=Decimal(1)
+        schema_version="3.0", audio_base64=encoded, duration_seconds=Decimal(1)
     )
     req = call(body)
     req.principal.permissions.allow_external_model_export = True
@@ -541,7 +546,8 @@ async def test_at19_audio_gate_uses_provider_usage_and_holds_unknown_charges(
             await one(
                 db,
                 """SELECT count(*) AS n FROM v3_outbox_messages
-            WHERE payload_json::text LIKE '%YWJj%'""",
+            WHERE strpos(payload_json::text, :recording) > 0""",
+                recording=encoded,
             )
         )["n"] == 0
         await write(db, "UPDATE v3_outbox_messages SET created_at=now()-interval '8 days'")

@@ -49,7 +49,7 @@ def audio(monkeypatch):
         idempotency_key="recording",
         payload=v.TranscriptionRequestV3(
             schema_version="3.0",
-            audio_base64=base64.b64encode(b"0000ftypaudio").decode(),
+            audio_base64=base64.b64encode(mp4_recording()).decode(),
             duration_seconds=Decimal(1),
         ),
     )
@@ -72,6 +72,11 @@ def audio(monkeypatch):
     return service, request, ledger, send
 
 
+def mp4_recording() -> bytes:
+    header = pack(">I4s4sI4s", 20, b"ftyp", b"M4A ", 0, b"isom")
+    return header + pack(">I4sI4s12xII", 36, b"moov", 28, b"mvhd", 1000, 300_000)
+
+
 def recording(seconds: int, rate: int = 8000) -> bytes:
     buffer = BytesIO()
     with wave.open(buffer, "wb") as stream:
@@ -88,12 +93,64 @@ def webm(seconds: float) -> bytes:
     )
 
 
-def test_duration_takes_largest_bound_and_falls_back_for_unknown_media():
-    assert voice.billable_seconds(recording(2), Decimal(1)) == 17
+def cluster(timestamp: int, *relative: int, unknown_size: bool = False) -> bytes:
+    payload = b"\xe7\x84" + pack(">I", timestamp)
+    for ticks in relative:
+        payload += b"\xa3\x86\x40\x81" + pack(">h", ticks) + b"\x80\xf8"
+    size = 0xFF if unknown_size else 0x80 | len(payload)
+    return bytes.fromhex("1f43b675") + bytes([size]) + payload
+
+
+def browser_webm(*clusters: bytes) -> bytes:
+    return bytes.fromhex("1a45dfa380 18538067ff 1549a96680") + b"".join(clusters)
+
+
+def test_verified_duration_uses_media_time_and_declaration_not_file_size():
+    assert voice.billable_seconds(recording(2), Decimal(1)) == 2
     assert voice.billable_seconds(webm(87.4), Decimal(1)) == 88
     assert voice.billable_seconds(webm(10), Decimal("91.2")) == 92
     assert voice.billable_seconds(webm(300), Decimal(1)) == 300
-    assert voice.billable_seconds(b"unknown", Decimal(1)) == 300
+    assert voice.billable_seconds(browser_webm(cluster(0, 0)), Decimal(1)) == 1
+    assert voice.billable_seconds(browser_webm(cluster(300_000, -60)), Decimal(1)) == 300
+    assert voice.billable_seconds(webm(0) + cluster(1000, 0), Decimal(1)) == 3
+
+
+async def test_browser_blocks_without_duration_use_latest_timestamp_and_frame_pad(
+    audio, monkeypatch
+):
+    service, request, ledger, send = audio
+    data = browser_webm(cluster(0, 0, unknown_size=True), cluster(12_000, -40, -1000))
+    request.payload.audio_base64 = base64.b64encode(data).decode()
+    monkeypatch.setenv("V3_OPENAI_AUDIO_PER_MINUTE", "0.60")
+    send.return_value = httpx.Response(
+        200, json={"text": "verified", "usage": {"type": "duration", "seconds": 12}}
+    )
+    assert (await service.transcribe(request)).text == "verified"
+    assert ledger.reserve_standalone.await_args.args[2] == Decimal("0.13")
+    send.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"unknown",
+        b"RIFF\x00\x00\x00\x00WAVE",
+        webm(float("nan")),
+        webm(0),
+        browser_webm(cluster(1000)),
+        browser_webm(cluster(1000, 0)[5:]),
+        browser_webm(cluster(1000, 0)[:-1]),
+        browser_webm(cluster(1000, 0), cluster(5000, 0)[:-1]),
+    ],
+)
+async def test_unverified_live_audio_is_rejected_before_reservation_or_dispatch(audio, data):
+    service, request, ledger, send = audio
+    request.payload.audio_base64 = base64.b64encode(data).decode()
+    with pytest.raises(ApplicationError, match="AUDIO_DURATION_UNVERIFIED") as error:
+        await service.transcribe(request)
+    assert error.value.code == ErrorCode.UNPROCESSABLE
+    ledger.reserve_standalone.assert_not_awaited()
+    send.assert_not_awaited()
 
 
 def ogg_opus(seconds: int) -> bytes:
@@ -116,8 +173,14 @@ def mp3_xing(frames: int) -> bytes:
 
 @pytest.mark.parametrize(
     "data",
-    [webm(300.1), recording(301, 800), ogg_opus(301), mp3_xing(12000)],
-    ids=["webm", "wav", "ogg", "mp3"],
+    [
+        webm(300.1),
+        browser_webm(cluster(299_000, 941)),
+        recording(301, 800),
+        ogg_opus(301),
+        mp3_xing(12000),
+    ],
+    ids=["webm", "browser-webm", "wav", "ogg", "mp3"],
 )
 async def test_long_audio_is_rejected_before_reservation_or_dispatch(audio, data):
     service, request, ledger, send = audio
@@ -160,7 +223,7 @@ async def test_access_key_audio_uses_default_model_and_provider_tokens(audio):
     post = send.await_args.args[0]
     assert str(post.url) == "https://api.openai.com/v1/audio/transcriptions"
     assert b"gpt-4o-mini-transcribe" in post.content and b"audio/mp4" in post.content
-    assert b"0000ftypaudio" in post.content
+    assert mp4_recording() in post.content
     _, charge, amount = ledger.reserve_standalone.await_args.args
     assert amount >= Decimal("0.0003225")
     ledger.reconcile_standalone.assert_awaited_once_with(charge, Decimal("0.0003225"))
@@ -184,6 +247,7 @@ async def test_audio_reserves_cap_then_settles_provider_duration(audio, monkeypa
 @pytest.mark.parametrize("key", [None, " ", "denied"])
 async def test_missing_key_or_denied_grant_is_labeled_offline(audio, monkeypatch, key):
     service, request, ledger, send = audio
+    request.payload.audio_base64 = base64.b64encode(b"unverified").decode()
     if key is None:
         monkeypatch.delenv("OPENAI_API_KEY")
     elif key == "denied":
