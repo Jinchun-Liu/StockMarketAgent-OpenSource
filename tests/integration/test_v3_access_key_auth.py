@@ -10,11 +10,14 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
+from functools import partial
 from http.cookies import SimpleCookie
 from secrets import token_urlsafe
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient, Response
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -22,6 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from stock_assistant.config import Settings
+from stock_assistant.contracts.behavior import BehaviorBandTransitionV1
+from stock_assistant.contracts.messaging import MessageEnvelope
 from stock_assistant.contracts.research_v3 import AdminKeyOperationResultV3, AuthStatusV3
 from stock_assistant.platform.db.v3_service import Workbench
 
@@ -160,6 +165,73 @@ async def test_access_key_mode_closes_guest_and_legacy_routes(auth: Auth) -> Non
     denied = await _post(client, ADMIN, admin=token_urlsafe(32), action="list")
     assert denied.status_code in (401, 403)
     assert (await auth.manage("list")).keys == []
+
+
+@pytest.mark.parametrize(
+    ("action", "boundary"),
+    [
+        ("revoke", "first_event"),
+        ("revoke", "buffered_event"),
+        ("unbind_devices", "heartbeat"),
+        ("expire_key", "buffered_event"),
+        ("expire_device", "poll"),
+    ],
+)
+async def test_open_today_stream_stops_on_access_loss(
+    auth: Auth, monkeypatch: pytest.MonkeyPatch, action: str, boundary: str
+) -> None:
+    from apps.api.main import app
+    from apps.api.routes import today_stream
+
+    key, key_id = await auth.issue(expires_in_days=7)
+    session = _status(await _login(auth.owner, key, "Stream device"))
+    assert session.authenticated
+    request = Request(
+        {
+            "type": "http",
+            "app": app,
+            "method": "GET",
+            "path": "/api/v1/today/stream",
+            "headers": [(b"cookie", f"{COOKIE}={auth.owner.cookies[COOKIE]}".encode())],
+        },
+        receive=AsyncMock(return_value={"type": "http.request"}),
+    )
+    request.state.initial_session = session
+    events = [
+        MessageEnvelope[BehaviorBandTransitionV1].model_construct(
+            event_name="com.stockassistant.behavior.transition.v1", idempotency_key=uuid4().hex
+        )
+        for _ in range(2 if boundary == "buffered_event" else 1)
+    ]
+    source = AsyncMock()
+    source.read_after.side_effect = [events]
+    now = 0.0
+    monkeypatch.setattr(
+        today_stream,
+        "stream_behavior_transitions",
+        partial(today_stream.stream_behavior_transitions, clock=lambda: now, sleep=AsyncMock()),
+    )
+    response = await today_stream._serve_today_stream(request, None, lambda _: source)
+    stream = aiter(response.body_iterator)
+    if boundary != "first_event":
+        assert str(await anext(stream)).startswith(f"id: {events[0].message_id}\n")
+    if boundary == "heartbeat":
+        now = today_stream.HEARTBEAT_SECONDS
+
+    if action in {"revoke", "unbind_devices"}:
+        await auth.manage(action, key_id=key_id)
+    else:
+        async with auth.engine.begin() as connection:
+            if action == "expire_key":
+                await connection.execute(text("UPDATE v3_access_keys SET expires_at = now()"))
+            else:
+                await connection.execute(
+                    text("UPDATE v3_access_key_devices SET expires_at = now()")
+                )
+
+    with pytest.raises(StopAsyncIteration):
+        await anext(stream)
+    source.read_after.assert_awaited_once_with(None, limit=100)
 
 
 async def test_admin_retry_never_rediscloses_and_login_retry_cannot_revive(auth: Auth) -> None:

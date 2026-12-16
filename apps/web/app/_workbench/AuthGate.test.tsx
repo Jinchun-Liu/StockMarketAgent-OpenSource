@@ -1,6 +1,7 @@
 import { webcrypto } from "node:crypto";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { pendingKey, writeDraft } from "./ComposerStorage";
 import { Workbench } from "./Workbench";
 import { stamp } from "./shared";
 
@@ -50,6 +51,46 @@ function backend(authenticated = false) {
   const calls = (path: string) => fetcher.mock.calls.filter(([url]) => url.endsWith(path)).map(([, init]) => init);
   return { state, calls, admin };
 }
+
+const actors = [persona.actor_id, "key:other"];
+async function seedComposerStorage() {
+  localStorage.setItem("sma:v3:device_id", "bound-device");
+  for (const actor of actors) {
+    writeDraft(actor, { text: "私有草稿", voicePending: false });
+    await pendingKey(actor, "a".repeat(64), () => true);
+  }
+}
+
+it.each(["signed-out status", "bootstrap 401"])(
+  "purges every actor's drafts and pending digests but keeps the device id on %s", async (reason) => {
+    const bootstrapDenied = reason === "bootstrap 401";
+    const { state, calls } = backend(bootstrapDenied);
+    state.bootstrapError = 401;
+    await seedComposerStorage();
+    render(<Workbench />);
+    await screen.findByLabelText("访问密钥");
+    expect(calls("/workbench-bootstrap")).toHaveLength(bootstrapDenied ? 1 : 0);
+    for (const actor of actors) {
+      expect(localStorage.getItem("sma:v3:draft:" + actor)).toBeNull();
+      expect(localStorage.getItem("sma:v3:pending:" + actor)).toBeNull();
+    }
+    expect(localStorage.getItem("sma:v3:device_id")).toBe("bound-device");
+  },
+);
+
+it("preserves drafts and pending digests across a transient bootstrap failure and retry", async () => {
+  const { state } = backend(true);
+  state.bootstrapError = 503;
+  await seedComposerStorage();
+  const saved = { ...localStorage };
+  render(<Workbench />);
+  await screen.findByRole("alert");
+  expect({ ...localStorage }).toEqual(saved);
+  state.bootstrapError = 0;
+  click("重试");
+  expect(await screen.findByLabelText("研究问题")).toHaveValue("私有草稿");
+  expect({ ...localStorage }).toEqual(saved);
+});
 
 it("binds on HTTP, restores the session, and reuses only the device id across logout and login", async () => {
   const { calls } = backend();

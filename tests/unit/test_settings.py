@@ -1,7 +1,10 @@
 from secrets import token_urlsafe
+from typing import Literal
 
 import pytest
-from pydantic import SecretStr
+from apps.api import v3_identity
+from fastapi import Request
+from pydantic import AnyHttpUrl, SecretStr
 
 from stock_assistant.config.settings import Settings, get_settings
 from stock_assistant.contracts.ingestion import SourceRuntimeMode
@@ -18,10 +21,61 @@ def test_access_key_mode_requires_strong_secrets(admin: int | None, signing: int
         )
 
 
+@pytest.mark.parametrize(
+    "origin,policy,error",
+    [
+        ("http://research.example.org", "true", "WEB_ORIGIN"),
+        ("https://research.example.org", "false", "V3_COOKIE_SECURE"),
+    ],
+)
+def test_production_access_keys_reject_insecure_transport(
+    origin: str, policy: Literal["true", "false"], error: str
+) -> None:
+    with pytest.raises(ValueError, match=error):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            web_origin=AnyHttpUrl(origin),
+            v3_auth_mode="access_key",
+            v3_cookie_secure=policy,
+            v3_admin_master_key=SecretStr(token_urlsafe(24)),
+            v3_auth_signing_secret=SecretStr(token_urlsafe(36)),
+        )
+
+
+@pytest.mark.parametrize(
+    "app_env,origin,secure",
+    [
+        ("production", "https://research.example.org", True),
+        ("development", "http://localhost:3000", False),
+        ("test", "http://localhost:3000", False),
+    ],
+)
+def test_access_key_auto_cookie_on_internal_http(
+    monkeypatch: pytest.MonkeyPatch,
+    app_env: Literal["development", "test", "production"],
+    origin: str,
+    secure: bool,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env=app_env,
+        web_origin=AnyHttpUrl(origin),
+        v3_auth_mode="access_key",
+        v3_cookie_secure="auto",
+        v3_admin_master_key=SecretStr(token_urlsafe(24)),
+        v3_auth_signing_secret=SecretStr(token_urlsafe(36)),
+    )
+    monkeypatch.setattr(v3_identity, "get_settings", lambda: settings)
+    request = Request({"type": "http", "scheme": "http", "path": "/", "headers": []})
+    assert v3_identity._secure(request) is secure
+
+
 def test_production_access_keys_use_authorized_sources_by_default() -> None:
     settings = Settings(
         _env_file=None,
         app_env="production",
+        web_origin=AnyHttpUrl("https://research.example.org"),
         v3_auth_mode="access_key",
         v3_admin_master_key=SecretStr(token_urlsafe(24)),
         v3_auth_signing_secret=SecretStr(token_urlsafe(36)),

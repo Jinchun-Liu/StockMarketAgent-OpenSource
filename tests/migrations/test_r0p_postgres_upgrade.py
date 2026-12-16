@@ -21,7 +21,7 @@ from stock_assistant.contracts.research_v3 import PLUGIN_IDS, V3PermissionSet
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 INITIAL_REVISION = "20260721_0001"
 PREVIOUS_HEAD_REVISION = "20260830_0018"
-HEAD_REVISION = "20261216_0023"
+HEAD_REVISION = "20261216_0024"
 
 CLUSTER_ID = UUID("00000000-0000-0000-0000-000000000101")
 FIRST_REVISION_ID = UUID("00000000-0000-0000-0000-000000000111")
@@ -582,6 +582,17 @@ def test_empty_and_previous_head_upgrade_on_disposable_postgres(
         HEAD_REVISION
     )
     asyncio.run(_check_access_key_storage(database_url))
+    command.downgrade(config, "20261216_0023")
+    assert (
+        asyncio.run(
+            _fetch_scalar(
+                database_url,
+                "SELECT count(*) FROM pg_constraint WHERE conname = 'v3_account_cap_ck'",
+            )
+        )
+        == 1
+    )
+    command.upgrade(config, "head")
     assert (
         asyncio.run(
             _fetch_scalar(

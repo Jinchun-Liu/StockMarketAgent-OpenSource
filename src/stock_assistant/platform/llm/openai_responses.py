@@ -235,13 +235,14 @@ class OpenAIResponsesAdapter:
                     try:
                         data: dict[str, Any] = response.json()
                         usage = data["usage"]
+                        details = usage.get("input_tokens_details")
+                        if details is not None and not isinstance(details, dict):
+                            raise ValueError
                         cost = self.prices.charge(
                             usage["input_tokens"],
                             usage["output_tokens"],
-                            (usage.get("input_tokens_details") or {}).get("cached_tokens", 0),
+                            (details or {}).get("cached_tokens", 0),
                         )
-                        if cost > maximum:
-                            raise ValueError
                     except (ValueError, TypeError, KeyError, AttributeError):
                         await self.hold(reservation)
                         raise ProviderFailure("AMBIGUOUS_HOLD") from None

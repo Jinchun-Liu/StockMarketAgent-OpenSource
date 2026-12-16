@@ -15,7 +15,7 @@ x-database: &database
 x-runtime: &runtime
   <<: *database
   V3_AUTH_MODE: access_key
-  V3_COOKIE_SECURE: auto
+  V3_COOKIE_SECURE: "true"
   V3_ADMIN_MASTER_KEY: ${V3_ADMIN_MASTER_KEY:?required}
   V3_AUTH_SIGNING_SECRET: ${V3_AUTH_SIGNING_SECRET:?required}
   OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
@@ -75,7 +75,7 @@ services:
       web:
         condition: service_healthy
     environment:
-      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-:80}
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?required}
     ports:
       - "80:80"
       - "443:443"

@@ -142,22 +142,35 @@ async def test_openai_key_alone_selects_live_or_offline(monkeypatch, key):
         assert planner.model_mode == "offline_deterministic"
 
 
-@pytest.mark.parametrize("source", ["materials", "attachments_only", "behavior-pressure"])
-async def test_planner_leaves_source_export_decisions_to_runtime(monkeypatch, source):
+@pytest.mark.parametrize("source_policy", ["authorized_all", "attachments_only"])
+async def test_planner_keeps_permitted_materials_live(monkeypatch, source_policy):
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
     repo = worker.configured_repository(MagicMock())
     lease = _lease(live=True)
     lease.checkpoint.update(repo.metadata)
+    lease.principal.permissions.enabled_plugin_ids.append("material-reader")
     request = lease.session.request
-    if source == "behavior-pressure":
-        request.allowed_sources = [source]
-    else:
-        request.material_refs = [uuid4()]
-        if source == "attachments_only":
-            request.source_policy = source
+    request.material_refs = [uuid4()]
+    request.source_policy = source_policy
     assert isinstance(
         await worker._planner(repo, lease, lease.principal.permissions), OpenAIResponsesAdapter
     )
+
+
+@pytest.mark.parametrize(
+    "sources", [["behavior-pressure"], ["synthetic-disclosures", "behavior-pressure"]]
+)
+async def test_planner_forces_legacy_live_behavior_pressure_sessions_offline(monkeypatch, sources):
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
+    repo = worker.configured_repository(MagicMock())
+    lease = _lease(live=True)
+    lease.checkpoint.update(repo.metadata)
+    lease.principal.permissions.enabled_plugin_ids.append("financials-market")
+    request = lease.session.request
+    request.allowed_sources = sources
+    request.source_policy = "custom"
+    planner = await worker._planner(repo, lease, lease.principal.permissions)
+    assert isinstance(planner, worker.OfflineDeterministicResponsesAdapter)
 
 
 async def test_at19_worker_budget_callbacks_and_external_opt_out(

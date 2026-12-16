@@ -20,6 +20,7 @@ from stock_assistant.common.time import utc_now
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_tools_materials import parse_material, validate_materials
 from stock_assistant.platform.db.v3_access import current, identity, missing, require
+from stock_assistant.platform.db.v3_audio import billable_seconds
 from stock_assistant.platform.db.v3_budget import BudgetRepository, StandaloneCharge
 from stock_assistant.platform.db.v3_history import offset
 from stock_assistant.platform.db.v3_transactions import one, receipt, replay, rows, write
@@ -316,6 +317,8 @@ class Inputs:
             )
             sentence = "【本地离线转写示例，未识别录音内容】远川今年前三季度经营现金流是多少？"  # noqa: RUF001
         if live_audio and p.audio_base64:
+            audio = base64.b64decode(p.audio_base64, validate=True)
+            seconds = await asyncio.to_thread(billable_seconds, audio, p.duration_seconds)
             owner = request.principal.actor_id
             budget = BudgetRepository(self.engine)
             charge = StandaloneCharge(
@@ -330,10 +333,10 @@ class Inputs:
                     os.getenv("V3_OPENAI_TRANSCRIBE_MODEL", "").strip() or "gpt-4o-mini-transcribe"
                 )
                 price = _audio_price()
-                maximum = max(price * 5, _token_charge(model, 16_000, 0, 2_000))
+                maximum = max(price * seconds / 60, _token_charge(model, 16_000, 0, 2_000))
                 await budget.reserve_standalone(db, charge, maximum)
             sentence = await _transcript(
-                budget, charge, request.principal, token, price, p.audio_base64, model, maximum
+                budget, charge, request.principal, token, price, audio, model
             )
         if not sentence:
             raise ApplicationError(ErrorCode.UNPROCESSABLE, "NO_TRANSCRIPT")
@@ -405,6 +408,10 @@ def _token_charge(model: str, audio: int, text: int, output: int) -> Decimal:
 
 
 def _audio_file(audio: bytes) -> tuple[str, bytes, str]:
+    if audio.startswith(b"ID3") or (
+        len(audio) >= 2 and audio[0] == 255 and audio[1] & 0xE0 == 0xE0
+    ):
+        return "voice.mp3", audio, "audio/mpeg"
     if audio[4:8] == b"ftyp":
         return "voice.mp4", audio, "audio/mp4"
     if audio.startswith(b"OggS"):
@@ -420,9 +427,8 @@ async def _transcript(
     principal: v.V3PersonaSummary,
     token: str,
     price: Decimal,
-    encoded: str,
+    audio: bytes,
     model: str,
-    maximum: Decimal,
 ) -> str:
     # Reservation committed before the provider call. A network timeout, malformed usage
     # or cancelled request leaves the complete reservation on hold for reconciliation.
@@ -433,7 +439,6 @@ async def _transcript(
                 await current(budget.engine, principal)
             ).permissions.allow_external_model_export:
                 raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "AUDIO_EXPORT_DISABLED")
-            audio = base64.b64decode(encoded, validate=True)
             actual = None
             async with asyncio.timeout(30):
                 response = await client.post(
@@ -457,12 +462,10 @@ async def _transcript(
                     raise ValueError
             elif usage["type"] == "duration" and type(usage["seconds"]) in (int, float):
                 seconds = Decimal(str(usage["seconds"]))
-                if not seconds.is_finite() or not 0 < seconds <= 300:
+                if not seconds.is_finite() or seconds <= 0:
                     raise ValueError
                 cost = price * seconds / 60
             else:
-                raise ValueError
-            if cost > maximum:
                 raise ValueError
             actual = cost
             sentence = result["text"]

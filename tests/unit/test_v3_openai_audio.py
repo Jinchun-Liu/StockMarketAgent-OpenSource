@@ -2,7 +2,10 @@
 
 import asyncio
 import base64
+import wave
 from decimal import Decimal
+from io import BytesIO
+from struct import pack
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -67,6 +70,78 @@ def audio(monkeypatch):
 
     monkeypatch.setattr(httpx, "AsyncClient", mocked_client)
     return service, request, ledger, send
+
+
+def recording(seconds: int, rate: int = 8000) -> bytes:
+    buffer = BytesIO()
+    with wave.open(buffer, "wb") as stream:
+        stream.setparams((1, 1, rate, 0, "NONE", ""))
+        stream.writeframes(bytes(seconds * rate))
+    return buffer.getvalue()
+
+
+def webm(seconds: float) -> bytes:
+    return (
+        bytes.fromhex("1a45dfa380 18538067ff 1549a96692 448988")
+        + pack(">d", seconds * 500)
+        + bytes.fromhex("2ad7b1831e8480")
+    )
+
+
+def test_duration_takes_largest_bound_and_falls_back_for_unknown_media():
+    assert voice.billable_seconds(recording(2), Decimal(1)) == 17
+    assert voice.billable_seconds(webm(87.4), Decimal(1)) == 88
+    assert voice.billable_seconds(webm(10), Decimal("91.2")) == 92
+    assert voice.billable_seconds(webm(300), Decimal(1)) == 300
+    assert voice.billable_seconds(b"unknown", Decimal(1)) == 300
+
+
+def ogg_opus(seconds: int) -> bytes:
+    def page(flags: int, granule: int, index: int, data: bytes) -> bytes:
+        header = pack("<BBQIIIBB", 0, flags, granule, 1, index, 0, 1, len(data))
+        return b"OggS" + header + data
+
+    head = b"OpusHead" + pack("<BBHIhB", 1, 1, 0, 48000, 0, 0)
+    return (
+        page(2, 0, 0, head)
+        + page(0, 0, 1, b"OpusTags" + bytes(8))
+        + page(4, 48000 * seconds, 2, b"x")
+    )
+
+
+def mp3_xing(frames: int) -> bytes:
+    frame = bytes.fromhex("fffb9000") + bytes(32)
+    return frame + b"Xing" + pack(">III", 3, frames, frames * 417) + bytes(365)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [webm(300.1), recording(301, 800), ogg_opus(301), mp3_xing(12000)],
+    ids=["webm", "wav", "ogg", "mp3"],
+)
+async def test_long_audio_is_rejected_before_reservation_or_dispatch(audio, data):
+    service, request, ledger, send = audio
+    request.payload.audio_base64 = base64.b64encode(data).decode()
+    with pytest.raises(ApplicationError, match="AUDIO_DURATION_EXCEEDED") as error:
+        await service.transcribe(request)
+    assert error.value.code == ErrorCode.UNPROCESSABLE
+    ledger.reserve_standalone.assert_not_awaited()
+    send.assert_not_awaited()
+
+
+async def test_low_declaration_cannot_reduce_reservation_and_confirmed_overrun_settles(
+    audio, monkeypatch
+):
+    service, request, ledger, send = audio
+    monkeypatch.setenv("V3_OPENAI_AUDIO_PER_MINUTE", "0.60")
+    request.payload.audio_base64 = base64.b64encode(webm(78.1)).decode()
+    send.return_value = httpx.Response(
+        200, json={"text": "confirmed", "usage": {"type": "duration", "seconds": 310}}
+    )
+    await service.transcribe(request)
+    _, charge, reserved = ledger.reserve_standalone.await_args.args
+    assert reserved == Decimal("0.79")
+    ledger.reconcile_standalone.assert_awaited_once_with(charge, Decimal("3.10"))
 
 
 async def test_access_key_audio_uses_default_model_and_provider_tokens(audio):
@@ -141,7 +216,10 @@ async def test_invalid_rate_does_not_substitute_demo_text(audio, monkeypatch, va
         (httpx.Response(503), None),
         (httpx.Response(200, json={"text": "missing usage"}), None),
         (httpx.Response(200, json={"usage": {"type": "duration", "seconds": True}}), None),
-        (httpx.Response(200, json={"usage": {"type": "duration", "seconds": 301}}), None),
+        (
+            httpx.Response(200, json={"usage": {"type": "duration", "seconds": 301}}),
+            Decimal(".0301"),
+        ),
         (httpx.Response(200, json={"usage": {"type": "duration", "seconds": 20}}), Decimal(".002")),
     ],
 )

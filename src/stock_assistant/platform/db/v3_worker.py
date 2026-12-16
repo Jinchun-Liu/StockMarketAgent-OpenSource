@@ -24,7 +24,12 @@ from stock_assistant.modules.research.v3_harness import (
 )
 from stock_assistant.modules.research.v3_lessons import LessonAvailability, eligible
 from stock_assistant.modules.research.v3_review import review_source
-from stock_assistant.platform.db.research_v3 import Lease, PostgresResearchV3, StaleLease
+from stock_assistant.platform.db.research_v3 import (
+    Lease,
+    PostgresResearchV3,
+    StaleLease,
+    allows_live_planning,
+)
 from stock_assistant.platform.db.v3_access import current, require, session_access
 from stock_assistant.platform.db.v3_assets import reconcile_tombstones
 from stock_assistant.platform.db.v3_history import verify_due
@@ -91,7 +96,7 @@ async def _planner(
     repo: PostgresResearchV3, lease: Lease, permissions: v.V3PermissionSet
 ) -> Planner:
     session = lease.session
-    if session.model_mode != "live_astra" or not permissions.allow_external_model_export:
+    if session.model_mode != "live_astra" or not allows_live_planning(session.request, permissions):
         return OfflineDeterministicResponsesAdapter()
     settings = ResponsesSettings()
     rates = settings.prices()

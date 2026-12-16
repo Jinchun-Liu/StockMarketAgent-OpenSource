@@ -245,7 +245,10 @@ async def status(request: Request) -> v.AuthStatusV3:
 
 
 def _secure(request: Request) -> bool:
-    policy = get_settings().v3_cookie_secure
+    settings = get_settings()
+    if settings.app_env == "production" and settings.v3_auth_mode == "access_key":
+        return True
+    policy = settings.v3_cookie_secure
     return policy == "true" or (
         policy == "auto"
         and (

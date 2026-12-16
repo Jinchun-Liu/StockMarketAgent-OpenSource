@@ -42,7 +42,11 @@ export function Workbench() {
     reload();
   }, [reload, reloadStatus]);
   useEffect(() => {
-    if (account?.auth_mode !== "access_key" || !account.authenticated) return;
+    if (account?.auth_mode !== "access_key") return;
+    if (account.authenticated === false) {
+      purgeDrafts(true);
+      return;
+    }
     let live = true;
     const stop = watchVisibility(() => {
       void auth.status().then(current => {

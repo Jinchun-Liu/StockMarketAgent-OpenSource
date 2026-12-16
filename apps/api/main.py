@@ -109,11 +109,11 @@ def _mount_routers(application: FastAPI, *, private_preview: bool) -> None:
 
 
 def _framework_endpoint_urls(
-    *, private_preview: bool, app_env: str
+    *, private_preview: bool, app_env: str, v3_auth_mode: str
 ) -> tuple[str | None, str | None]:
-    if private_preview:
+    if private_preview or app_env == "production" or v3_auth_mode == "access_key":
         return None, None
-    return ("/docs" if app_env != "production" else None), "/openapi.json"
+    return "/docs", "/openapi.json"
 
 
 settings = get_settings()
@@ -122,6 +122,7 @@ if settings.enable_r2_private_preview:
 docs_url, openapi_url = _framework_endpoint_urls(
     private_preview=settings.enable_r2_private_preview,
     app_env=settings.app_env,
+    v3_auth_mode=settings.v3_auth_mode,
 )
 app = FastAPI(
     title=settings.app_name,

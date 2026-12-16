@@ -1,4 +1,4 @@
-"""Real PostgreSQL 16/pgvector and Valkey tests. Each test owns a fresh 0022 schema."""
+"""Real PostgreSQL 16/pgvector and Valkey tests. Each test owns an isolated schema."""
 
 from __future__ import annotations
 
@@ -34,12 +34,17 @@ async def repo() -> AsyncIterator[PostgresResearchV3]:
     engine = create_async_engine(
         url, connect_args={"server_settings": {"search_path": schema + ",public"}}
     )
-    migration = runpy.run_path("infra/migrations/versions/20261215_0022_v3_research_workbench.py")
     try:
         async with engine.begin() as db:
             await db.execute(CreateSchema(schema))
-            for ddl in migration["UPGRADE_STATEMENTS"]:
-                await db.exec_driver_sql(ddl)
+            for name in (
+                "20261215_0022_v3_research_workbench",
+                "20261216_0023_v3_access_keys_and_devices",
+                "20261216_0024_v3_confirmed_usage",
+            ):
+                migration = runpy.run_path(f"infra/migrations/versions/{name}.py")
+                for ddl in migration["UPGRADE_STATEMENTS"]:
+                    await db.exec_driver_sql(ddl)
         yield PostgresResearchV3(engine)
     finally:
         async with engine.begin() as db:
@@ -180,6 +185,34 @@ async def test_at19_parallel_reservation_and_ambiguous_reconciliation(
     await repo.settle_budget(lease, "a", Decimal(1))
     usage = await repo.budget("researcher", sid)
     assert usage.settled_units == 7 and usage.reserved_units == Decimal("1.5")
+
+
+@pytest.mark.parametrize("held", [False, True])
+async def test_confirmed_overrun_blocks_new_reservations_without_raising_caps(
+    repo: PostgresResearchV3, held: bool
+) -> None:
+    session_id = (await repo.enqueue(call(question()))).session_id
+    lease = await claim(repo)
+    original = await repo.budget("researcher", session_id)
+    actual = original.caps.monthly_limit + Decimal("0.01")
+    assert await repo.reserve_budget(lease, "overrun", Decimal("0.01"))
+    if held:
+        await repo.hold_ambiguous_budget(lease, "overrun")
+    await repo.settle_budget(lease, "overrun", actual)
+    await repo.settle_budget(lease, "overrun", actual)
+    balance = await repo.budget("researcher", session_id)
+    assert balance.limit_units == original.limit_units
+    assert balance.settled_units == actual and balance.utilization_ratio > 1
+    assert balance.reserved_units == balance.ambiguous_hold_units == 0
+    assert (await repo.budget("researcher")).settled_units == actual
+    assert not await repo.reserve_budget(lease, "next", Decimal("0.01"))
+    async with repo.engine.connect() as db:
+        entries = await one(
+            db,
+            """SELECT count(*) AS count, min(amount_units) AS charged
+            FROM v3_budget_ledger_entries WHERE call_id='overrun' AND entry_kind='SETTLE'""",
+        )
+        assert entries["count"] == 3 and entries["charged"] == actual
 
 
 async def test_at07_redirect_pause_retry_finish_and_fork(repo: PostgresResearchV3) -> None:

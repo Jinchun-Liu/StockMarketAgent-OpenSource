@@ -1,12 +1,11 @@
-{$PUBLIC_DOMAIN::80} {
+https://{$PUBLIC_DOMAIN} {
 	request_body {
 		max_size 55MB
 	}
 
-	@tls protocol https
-	header @tls Strict-Transport-Security "max-age=31536000"
 	header {
 		-Server
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin

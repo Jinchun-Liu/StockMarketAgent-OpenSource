@@ -326,8 +326,8 @@ class BudgetRepository:
                 return
             for r in reservations.values():
                 amount = r["amount_units"]
-                if actual is not None and (not actual.is_finite() or actual < 0 or actual > amount):
-                    raise ValueError("Settlement outside reservation")
+                if actual is not None and (not actual.is_finite() or actual < 0):
+                    raise ValueError("Invalid confirmed settlement")
                 account = r["account_id"]
                 sid = r["session_id"]
                 await write(

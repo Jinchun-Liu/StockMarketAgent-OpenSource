@@ -24,6 +24,25 @@ def adapter() -> OpenAIResponsesAdapter:
     )
 
 
+@pytest.mark.parametrize("details", [{}, {"cached_tokens": 1}, {"cached_tokens": -1}, []])
+async def test_confirmed_overrun_settles_exactly_and_malformed_usage_holds(details):
+    model = adapter()
+    usage = {"input_tokens": 100_000, "output_tokens": 2, "input_tokens_details": details}
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"usage": usage}))
+    async with httpx.AsyncClient(transport=transport) as client:
+        if not isinstance(details, dict) or details.get("cached_tokens", 0) < 0:
+            with pytest.raises(ProviderFailure, match="AMBIGUOUS_HOLD"):
+                await model._send(client, AsyncMock(), {}, monotonic() + 5)
+            model.hold.assert_awaited_once_with("first")
+            model.settle.assert_not_awaited()
+            return
+        await model._send(client, AsyncMock(), {}, monotonic() + 5)
+    actual = Decimal("0.200009") if details else Decimal("0.200010")
+    assert actual > model.reserve.await_args.args[0]
+    model.settle.assert_awaited_once_with("first", actual)
+    model.hold.assert_not_awaited()
+
+
 @pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout])
 async def test_n04a01_provably_unsent_releases_before_retry(error, monkeypatch):
     waits = AsyncMock()

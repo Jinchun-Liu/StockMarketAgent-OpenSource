@@ -2,6 +2,7 @@
 
 from typing import cast
 
+import pytest
 from apps.api.main import _framework_endpoint_urls, _mount_routers
 from fastapi import FastAPI
 
@@ -47,10 +48,22 @@ def test_local_compatibility_keeps_legacy_research_routes() -> None:
     assert "/api/v2/research-sessions/{session_id}/report" in paths
 
 
-def test_private_preview_disables_framework_documentation_routes() -> None:
+@pytest.mark.parametrize(
+    "private_preview,app_env,v3_auth_mode",
+    [
+        (True, "preview", "oidc"),
+        (False, "production", "oidc"),
+        (False, "test", "access_key"),
+        (False, "production", "access_key"),
+    ],
+)
+def test_restricted_modes_disable_framework_documentation_routes(
+    private_preview: bool, app_env: str, v3_auth_mode: str
+) -> None:
     docs_url, openapi_url = _framework_endpoint_urls(
-        private_preview=True,
-        app_env="preview",
+        private_preview=private_preview,
+        app_env=app_env,
+        v3_auth_mode=v3_auth_mode,
     )
     application = FastAPI(
         docs_url=docs_url,
@@ -58,9 +71,17 @@ def test_private_preview_disables_framework_documentation_routes() -> None:
         redoc_url=None,
     )
 
-    _mount_routers(application, private_preview=True)
+    _mount_routers(application, private_preview=private_preview)
 
     paths = _route_paths(application)
     assert "/docs" not in paths
+    assert "/docs/oauth2-redirect" not in paths
     assert "/openapi.json" not in paths
     assert "/redoc" not in paths
+    assert "/api/v1/health/live" in _paths(application)
+
+
+def test_local_development_keeps_framework_documentation_routes() -> None:
+    assert _framework_endpoint_urls(
+        private_preview=False, app_env="development", v3_auth_mode="local_workbench"
+    ) == ("/docs", "/openapi.json")

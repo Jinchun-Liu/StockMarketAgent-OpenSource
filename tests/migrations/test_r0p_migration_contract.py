@@ -33,7 +33,8 @@ R2_CHECKPOINT = VERSIONS / "20260905_0020_research_checkpoint.py"
 R2_REAL_MODE = VERSIONS / "20260908_0021_real_research_mode.py"
 V3_WORKBENCH = VERSIONS / "20261215_0022_v3_research_workbench.py"
 V3_ACCESS_KEYS = VERSIONS / "20261216_0023_v3_access_keys_and_devices.py"
-HEAD_REVISION = "20261216_0023"
+V3_CONFIRMED_USAGE = VERSIONS / "20261216_0024_v3_confirmed_usage.py"
+HEAD_REVISION = "20261216_0024"
 
 INITIAL_SHA256 = "f9d260ec0e3fd08b796fd60b41387ca2cc7eea8a9aa411ba21d773d2fd6909d2"
 
@@ -96,7 +97,8 @@ def test_r0p_migration_graph_has_one_ordered_head() -> None:
     assert metadata[R2_CHECKPOINT] == ("20260905_0020", "20260904_0019")
     assert metadata[R2_REAL_MODE] == ("20260908_0021", "20260905_0020")
     assert metadata[V3_WORKBENCH] == ("20261215_0022", "20260908_0021")
-    assert metadata[V3_ACCESS_KEYS] == (HEAD_REVISION, "20261215_0022")
+    assert metadata[V3_ACCESS_KEYS] == ("20261216_0023", "20261215_0022")
+    assert metadata[V3_CONFIRMED_USAGE] == (HEAD_REVISION, "20261216_0023")
 
 
 @pytest.mark.contract
@@ -105,7 +107,7 @@ def test_v3_access_key_migration_is_additive_and_reversible() -> None:
     config = Config(output_buffer=output)
     config.set_main_option("script_location", "infra/migrations")
     config.attributes["database_url"] = "postgresql+asyncpg://localhost/offline"
-    command.upgrade(config, f"20261215_0022:{HEAD_REVISION}", sql=True)
+    command.upgrade(config, "20261215_0022:20261216_0023", sql=True)
     upgrade = " ".join(output.getvalue().split())
     assert upgrade.count("CREATE TABLE ") == 2
     assert "CREATE TABLE v3_access_keys (" in upgrade
@@ -114,7 +116,7 @@ def test_v3_access_key_migration_is_additive_and_reversible() -> None:
     assert "ALTER TABLE" not in upgrade and "DROP TABLE" not in upgrade
 
     offset = output.tell()
-    command.downgrade(config, f"{HEAD_REVISION}:20261215_0022", sql=True)
+    command.downgrade(config, "20261216_0023:20261215_0022", sql=True)
     downgrade = output.getvalue()[offset:]
     assert downgrade.count("DROP TABLE ") == 2
     assert downgrade.index("DROP TABLE v3_access_key_devices;") < downgrade.index(

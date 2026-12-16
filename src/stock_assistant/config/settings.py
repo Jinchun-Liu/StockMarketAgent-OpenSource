@@ -154,8 +154,13 @@ class Settings(BaseSettings):
                 or len(self.v3_auth_signing_secret.get_secret_value().strip()) < 32
             ):
                 raise ValueError("V3_AUTH_SIGNING_SECRET requires at least 32 characters")
-            if self.app_env == "production" and "r1_runtime_mode" not in self.model_fields_set:
-                self.r1_runtime_mode = SourceRuntimeMode.AUTHORIZED
+            if self.app_env == "production":
+                if self.web_origin.scheme != "https":
+                    raise ValueError("Production access keys require HTTPS for WEB_ORIGIN")
+                if self.v3_cookie_secure == "false":
+                    raise ValueError("V3_COOKIE_SECURE cannot be false for production access keys")
+                if "r1_runtime_mode" not in self.model_fields_set:
+                    self.r1_runtime_mode = SourceRuntimeMode.AUTHORIZED
         return self
 
     @model_validator(mode="after")

@@ -32,9 +32,18 @@ from stock_assistant.platform.db.v3_transactions import (
     write,
 )
 
-__all__ = ["Lease", "PostgresResearchV3", "StaleLease"]
+__all__ = ["Lease", "PostgresResearchV3", "StaleLease", "allows_live_planning"]
 
 TASK_NAME = "stock_assistant.research_v3.execute_run.v3"
+
+
+def allows_live_planning(
+    request: v.ResearchRequestCreateV3, permissions: v.V3PermissionSet
+) -> bool:
+    return (
+        permissions.allow_external_model_export
+        and "behavior-pressure" not in request.allowed_sources
+    )
 
 
 async def _session(db: AsyncConnection, owner: str, sid: UUID) -> RowMapping:
@@ -167,7 +176,7 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
         live = (
             self.live
             and body.execution_mode_preference != "offline_deterministic"
-            and call.principal.permissions.allow_external_model_export
+            and allows_live_planning(body, call.principal.permissions)
         )
         if body.material_refs:
             materials = await rows(

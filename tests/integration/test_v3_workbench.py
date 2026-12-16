@@ -104,6 +104,43 @@ async def browser(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Browser]:
         await engine.dispose()
 
 
+async def test_session_mode_respects_behavior_pressure_export_restriction(browser: Browser) -> None:
+    browser.service.repo.live = True
+    api = browser.api
+
+    async def session_mode(**options: Any) -> str:
+        accepted = await api("research-sessions", V | {"question": ANOMALY["question"]} | options)
+        session = await api("research-sessions/" + accepted["session_id"])
+        return session["model_mode"]
+
+    pressure = await session_mode(
+        source_policy="custom",
+        allowed_sources=["behavior-pressure"],
+    )
+    assert pressure == "offline_deterministic"
+    mixed = await session_mode(
+        execution_mode_preference="live_astra",
+        source_policy="custom",
+        allowed_sources=["synthetic-disclosures", "behavior-pressure"],
+    )
+    assert mixed == "offline_deterministic"
+    material = await api(
+        "materials",
+        V
+        | {
+            "kind": "csv",
+            "filename": "cash.csv",
+            "content_base64": base64.b64encode(b"metric,value\ncash,100\n").decode(),
+        },
+    )
+    attachments = await session_mode(
+        question="仅附件，现金流是多少",
+        source_policy="attachments_only",
+        material_refs=[material["material_id"]],
+    )
+    assert attachments == "live_astra"
+
+
 async def test_report_questions_export_and_revocation(browser: Browser) -> None:
     api = browser.api
     accepted = await api("research-sessions", ANOMALY)

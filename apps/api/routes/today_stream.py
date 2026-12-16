@@ -12,6 +12,7 @@ from fastapi import APIRouter, Header, Request
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import StreamingResponse
 
+from apps.api import v3_identity
 from apps.api.routes.active_target import PROBLEM_DETAILS_SCHEMA, _database_engine
 from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.contracts.behavior import BehaviorBandTransitionV1
@@ -41,7 +42,7 @@ class BehaviorTransitionEventSource(Protocol):
 type SourceFactory = Callable[[Request], BehaviorTransitionEventSource]
 type MonotonicClock = Callable[[], float]
 type AsyncSleep = Callable[[float], Awaitable[None]]
-type DisconnectCheck = Callable[[], Awaitable[bool]]
+type StreamCheck = Callable[[], Awaitable[bool]]
 
 
 def _format_event(envelope: MessageEnvelope[BehaviorBandTransitionV1]) -> str:
@@ -59,7 +60,8 @@ async def stream_behavior_transitions(
     initial_events: list[MessageEnvelope[BehaviorBandTransitionV1]],
     clock: MonotonicClock = time.monotonic,
     sleep: AsyncSleep = asyncio.sleep,
-    disconnected: DisconnectCheck | None = None,
+    disconnected: StreamCheck | None = None,
+    authorized: StreamCheck | None = None,
 ) -> AsyncIterator[str]:
     """Yield a bounded SSE session with stable resume and duplicate suppression."""
 
@@ -79,6 +81,8 @@ async def stream_behavior_transitions(
             cursor = envelope.message_id
             if duplicate:
                 continue
+            if authorized is not None and not await authorized():
+                return
             seen_message_ids.add(envelope.message_id)
             seen_idempotency_keys.add(envelope.idempotency_key)
             yield _format_event(envelope)
@@ -90,6 +94,8 @@ async def stream_behavior_transitions(
         if now - started_at >= STREAM_LIFETIME_SECONDS:
             return
         if now >= next_heartbeat_at:
+            if authorized is not None and not await authorized():
+                return
             yield ": heartbeat\n\n"
             while next_heartbeat_at <= now:
                 next_heartbeat_at += HEARTBEAT_SECONDS
@@ -101,6 +107,8 @@ async def stream_behavior_transitions(
         )
         if wait_for > 0:
             await sleep(wait_for)
+        if authorized is not None and not await authorized():
+            return
         try:
             pending = await source.read_after(cursor, limit=100)
         except (SQLAlchemyError, OSError, BehaviorStreamContractError):
@@ -129,6 +137,16 @@ async def _serve_today_stream(
     source_factory: SourceFactory,
 ) -> StreamingResponse:
     cursor = _parse_last_event_id(last_event_id)
+    principal = (
+        await v3_identity.refresh_v3_principal(request) if v3_identity.access_key_mode() else None
+    )
+
+    async def authorized() -> bool:
+        try:
+            return await v3_identity.refresh_v3_principal(request) == principal
+        except (ApplicationError, SQLAlchemyError, OSError):
+            return False
+
     source = source_factory(request)
     try:
         initial_events = await source.read_after(cursor, limit=100)
@@ -150,6 +168,7 @@ async def _serve_today_stream(
             after_message_id=cursor,
             initial_events=initial_events,
             disconnected=request.is_disconnected,
+            authorized=authorized if principal is not None else None,
         ),
         media_type="text/event-stream",
         headers={

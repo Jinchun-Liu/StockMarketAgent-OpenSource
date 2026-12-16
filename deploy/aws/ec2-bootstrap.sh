@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # On a dedicated ARM64 EC2 host, run from a persistent, trusted checkout:
 # sudo PUBLIC_DOMAIN=research.example.org bash deploy/aws/ec2-bootstrap.sh
-# Omit PUBLIC_DOMAIN for HTTP on the instance's current public IPv4 address.
 set -euo pipefail
 [[ $EUID == 0 && $(uname -m) == aarch64 ]] || { echo 'Requires root on ARM64' >&2; exit 1; }
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
@@ -126,9 +125,9 @@ if set(values) != set(names.values()) or any(not v.strip() for v in values.value
 if len(values["V3_ADMIN_MASTER_KEY"].strip()) < 16 or len(values["V3_AUTH_SIGNING_SECRET"].strip()) < 32:
     raise SystemExit("Invalid access-key settings")
 
-domain = os.environ.get("PUBLIC_DOMAIN", "")
+domain = os.environ.get("PUBLIC_DOMAIN") or public_ipv4().replace(".", "-") + ".sslip.io"
 values["PUBLIC_DOMAIN"] = domain
-values["WEB_ORIGIN"] = "https://" + domain if domain else "http://" + public_ipv4()
+values["WEB_ORIGIN"] = "https://" + domain
 if not state.exists():
     publish(state, json.dumps({
         "POSTGRES_PASSWORD": secrets.token_hex(32),
