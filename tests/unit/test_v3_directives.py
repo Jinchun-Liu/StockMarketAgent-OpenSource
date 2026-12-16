@@ -17,6 +17,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen.canvas import Canvas
 
 from stock_assistant.contracts import research_v3 as v
+from stock_assistant.modules.research.v3_directive import resolve_directive
 from stock_assistant.modules.research.v3_harness import run_research
 from stock_assistant.modules.research.v3_harness_runtime import Call, Runtime
 from stock_assistant.modules.research.v3_tools_materials import material_cells, parse_material
@@ -44,6 +45,84 @@ def question(q: str, *, peers: bool = False) -> v.ResearchRequestCreateV3:
             for s in companies
         ],
     )
+
+
+def test_n08_source_scope_and_emphasis_keep_cash_bridge_available():
+    request = question(
+        "远川制造今年前三季度利润增长\uff0c经营现金净流量为什么减少\uff1f"
+        "只看正式披露\uff0c给我一页摘要\uff0c重点看回款。"
+    )
+    runtime = Runtime(request, GRANTS, [], None, None, None, ())
+    directive = runtime.directive
+    assert directive.restricted is False
+    assert {"cash", "profit", "receivables"}.issubset(directive.active_requested_topics)
+    assert runtime.allowed("calc_financial_metric") is True
+    assert runtime.allowed("check_breakdown") is True
+    assert runtime.allowed("read_evidence_table")
+    assert directive.tables == {"income", "cash_flow", "bridge"}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "只看披露",
+        "只看公开公告",
+        "只看公告",
+        "只看财报",
+        "只看所给附件",
+        "只看材料",
+        "只看所给资料",
+        "仅看正式披露",
+        "仅看附件",
+        "仅看材料",
+        "仅看资料",
+    ],
+)
+def test_n08_source_constraint_is_not_a_redirect(source):
+    directive = resolve_directive(f"利润和现金流\n{source}, 重点查回款")
+    assert not directive.restricted
+    assert directive.active_requested_topics == ("profit", "cash", "receivables")
+
+
+@pytest.mark.parametrize("focus", ["重点看", "重点查", "着重看"])
+def test_n08_emphasis_redirects_only_after_stop_or_supplement(focus):
+    question_text = f"利润和现金流, {focus}回款"
+    assert not resolve_directive(question_text).restricted
+    for directive in (
+        resolve_directive(question_text, supplement=True),
+        resolve_directive(f"停止看利润, {focus}回款"),
+    ):
+        assert directive.restricted
+        assert directive.active_requested_topics == ("receivables",)
+
+
+@pytest.mark.parametrize("grant", ["demo-yuanchuan", "XSHE:000999"])
+async def test_n08_subject_aliases_share_cache_and_cannot_expand_grant(grant):
+    request = question("现金流")
+    request.subjects[0].ref = grant
+    runtime = Runtime(request, GRANTS, [], None, None, None, ())
+
+    async def search(subject):
+        return await runtime.invoke(
+            Call(
+                name="search_disclosures",
+                arguments=json.dumps({"subject": subject}),
+                call_id=subject,
+            )
+        )
+
+    expected = await search(grant)
+    assert expected["documents"]
+    for alias in ("远川制造", "XSHE:000999", "000999", "demo-yuanchuan"):
+        assert await search(alias) == expected
+    for other in ("汉江机电", "XSHE:000998", "远", "远川和汉江", "XSHG:000999"):
+        with pytest.raises(PermissionError, match="subject outside grant"):
+            await search(other)
+    assert runtime.calls == ["search_disclosures"]
+    assert json.loads(runtime.manifest[0]["arguments"]) == {"subject": grant}
+    runtime.subjects = ["demo-yuanchuan", "XSHE:000999"]
+    with pytest.raises(PermissionError, match="subject outside grant"):
+        await search("远川制造")
 
 
 async def test_n04a06_calculation_cache_depends_on_restored_inputs():

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_harness import run_research
-from stock_assistant.modules.research.v3_harness_runtime import SCHEMAS, ReportDraft
+from stock_assistant.modules.research.v3_harness_runtime import SCHEMAS, ReportDraft, Runtime
 from stock_assistant.platform.llm.openai_responses import (
     OpenAIResponsesAdapter,
     PriceTable,
@@ -82,13 +82,15 @@ def test_reference_siblings_defaults_and_objects_inside_unions():
     assert not validator.is_valid({"item": None, "choice": {}})
 
 
-def planner(output, status="completed"):
+def planner(output, status="completed", *, allow_material=False):
     def respond(request):
         body = json.loads(request.content)
         assert body["store"] is False and body["reasoning"] == {"effort": "high"}
         assert body["include"] == ["reasoning.encrypted_content"]
-        assert {tool["name"] for tool in body["tools"]} == set(SCHEMAS) - {"read_material"}
+        expected = set(SCHEMAS) if allow_material else set(SCHEMAS) - {"read_material"}
+        assert {tool["name"] for tool in body["tools"]} == expected
         for tool in body["tools"]:
+            assert tool["description"].strip()
             assert tool["strict"] is True
             assert_closed(tool["parameters"])
             assert tool["parameters"] == _to_openai_strict_schema(
@@ -125,7 +127,9 @@ def runtime():
     return result
 
 
-async def test_nullable_draft_on_wire(runtime):
+@pytest.mark.parametrize("allow_material", [False, True])
+async def test_nullable_draft_on_wire(runtime, allow_material):
+    runtime.allowed.side_effect = lambda name: allow_material or name != "read_material"
     draft = ReportDraft.model_validate(
         {
             "claims": [{"text": "claim", "citations": ["id"], "calculation_id": None}],
@@ -135,7 +139,10 @@ async def test_nullable_draft_on_wire(runtime):
         }
     )
     part = {"type": "output_text", "text": draft.model_dump_json()}
-    adapter = planner([{"type": "reasoning"}, {"type": "message", "content": [part]}])
+    adapter = planner(
+        [{"type": "reasoning"}, {"type": "message", "content": [part]}],
+        allow_material=allow_material,
+    )
     assert await adapter.run(runtime) == draft
 
 
@@ -158,7 +165,8 @@ async def test_unusable_output_settles_once_and_never_executes(runtime, status, 
     adapter.hold.assert_not_awaited()
 
 
-async def test_invalid_draft_after_tool_success_keeps_verified_facts_without_reissue():
+@pytest.fixture
+def live_runtime():
     request = v.ResearchRequestCreateV3(
         schema_version="3.0",
         question="这份表的经营现金流是多少",
@@ -176,6 +184,96 @@ async def test_invalid_draft_after_tool_success_keeps_verified_facts_without_rei
         allow_raw_disclosure_text=True,
         allow_external_model_export=True,
     )
+    return Runtime(request, permissions, [], None, None, None, ())
+
+
+def tool_call(name, call_id, **arguments):
+    return {
+        "type": "function_call",
+        "name": name,
+        "call_id": call_id,
+        "arguments": json.dumps(arguments),
+    }
+
+
+async def test_n08_cached_turn_nudges_then_recovers_and_resets(live_runtime):
+    request = live_runtime.request
+    request.question = (
+        "远川制造今年前三季度利润增长\uff0c经营现金净流量为什么减少\uff1f"
+        "只看正式披露\uff0c给我一页摘要\uff0c重点看回款。"
+    )
+    doc = {"subject": "远川制造", "document_id": "yc26r1"}
+    reads = [
+        tool_call("read_evidence_table", table, table=table, **doc)
+        for table in ("income", "cash_flow", "bridge")
+    ]
+    draft = ReportDraft(claims=[], chart_intents=["waterfall"], gaps=[], hypothesis_suggestions=[])
+    outputs = iter(
+        [
+            [tool_call("search_disclosures", "search", subject="XSHE:000999")],
+            reads,
+            [tool_call("read_evidence_table", "repeat", table="income", **doc)],
+            [tool_call("calc_financial_metric", "calc")],
+            [tool_call("calc_financial_metric", "again")],
+            [tool_call("check_breakdown", "check", **doc)],
+            [
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": draft.model_dump_json()}],
+                }
+            ],
+        ]
+    )
+    nudges = []
+
+    def respond(req):
+        payload = json.loads(req.content)
+        descriptions = {tool["name"]: tool["description"] for tool in payload["tools"]}
+        assert "waterfall" in descriptions["calc_financial_metric"]
+        assert "bridge" in descriptions["read_evidence_table"]
+        last = payload["input"][-1]
+        if last.get("role") in {"user", "system"} and len(payload["input"]) > 1:
+            nudges.append(last["content"])
+        return httpx.Response(
+            200, json={"usage": {"input_tokens": 3, "output_tokens": 1}, "output": next(outputs)}
+        )
+
+    adapter = planner([])
+    adapter.transport = httpx.MockTransport(respond)
+    result = await run_research(
+        request, live_runtime.permissions, session_id=uuid4(), adapter=adapter
+    )
+    assert len(nudges) == 2
+    assert all(
+        name in nudges[0] for name in ("income", "cash_flow", "bridge", "search_disclosures")
+    )
+    assert "calc_financial_metric" in nudges[0] and "not called" in nudges[0]
+    assert "yc26r1:delta_cash" in nudges[1] and "check_breakdown" in nudges[1]
+    assert "ReportDraft" in nudges[1]
+    assert result.calls.count("calc_financial_metric") == result.calls.count("check_breakdown") == 1
+    chart = result.report.charts_3m[0]
+    assert chart.kind == "waterfall" and chart.residual_delta == 0
+    assert [p.value for p in chart.points] == [110, 20, -55, -8, 7, -2, 72]
+
+
+async def test_n08_second_consecutive_stall_aborts(live_runtime):
+    adapter = planner([])
+
+    def respond(req):
+        call = tool_call("search_disclosures", str(adapter.rounds), subject="demo-yuanchuan")
+        return httpx.Response(
+            200, json={"usage": {"input_tokens": 3, "output_tokens": 1}, "output": [call]}
+        )
+
+    adapter.transport = httpx.MockTransport(respond)
+    with pytest.raises(ProviderFailure, match="no_progress"):
+        await adapter.run(live_runtime)
+    assert adapter.rounds == 3
+    assert live_runtime.calls == ["search_disclosures"]
+
+
+async def test_invalid_draft_after_tool_success_keeps_verified_facts_without_reissue(live_runtime):
+    request, permissions = live_runtime.request, live_runtime.permissions
     reasoning = {"type": "reasoning", "encrypted_content": "opaque", "summary": [], "status": None}
     call = {
         "type": "function_call",

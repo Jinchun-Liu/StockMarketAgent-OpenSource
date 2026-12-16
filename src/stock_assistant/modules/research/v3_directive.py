@@ -22,8 +22,13 @@ _TOPIC = re.compile(
     re.I,
 )
 _STOP = r"停止|暂停(?:看|查|调查)?|别看|不看|不再|不要看|排除"
-_REDIRECT = r"改查|改为(?:调查|查看|查|看)?|转查|转而调查|改看|只看|只查|仅查|重点查"
+_SOURCE = r"(?:正式)?披露|(?:公开)?公告|财报|(?:所给)?(?:附件|材料|资料)"
+_REDIRECT = (
+    r"改查|改为(?:调查|查看|查|看)?|转查|转而调查|改看|只查|仅查"
+    rf"|(?:只看|仅看)(?!\s*(?:{_SOURCE}))"
+)
 _MARKER = re.compile(f"(?P<stop>{_STOP})|(?P<focus>{_REDIRECT})")
+_WITH_EMPHASIS = re.compile(_MARKER.pattern + r"|重点看|重点查|着重看")
 TABLES = {
     "cash": "cash_flow",
     "profit": "income",
@@ -69,12 +74,14 @@ class Directive:
 
 def resolve_directive(question: str, *, supplement: bool = False) -> Directive:
     """A stop applies up to the next clause. Only the last positive redirect is active."""
+    # Emphasis adds to an initial question, but can redirect a stopped or resumed inquiry.
+    pattern = _WITH_EMPHASIS if supplement or re.search(_STOP, question) else _MARKER
     last = question.strip().splitlines()[-1]
-    if _MARKER.search(last) or "分开看" in last:
+    if pattern.search(last) or "分开看" in last:
         question = last
     excluded: set[str] = set()
     active = []
-    markers = list(_MARKER.finditer(question))
+    markers = list(pattern.finditer(question))
     for index, marker in enumerate(markers):
         if index == 0:
             active.append(question[: marker.start()])

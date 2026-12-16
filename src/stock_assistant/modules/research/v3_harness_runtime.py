@@ -274,22 +274,37 @@ class Runtime:
             return None
         return tools.lookup_document(subject, self.now, allowed_sources=self.sources)
 
+    def granted_subject(self, subject: str) -> str:
+        if subject in self.subjects:
+            return subject
+        # Exact aliases only, within the same source and time slice as discovery.
+        docs = tools.search_disclosures(subject.strip(), self.now, allowed_sources=self.sources)
+        if len({doc.company_id for doc in docs}) == 1:
+            aliases = self.subject_aliases(docs[0])
+            grants = {ref for ref in self.subjects if ref.casefold() in aliases}
+            if len(grants) == 1:
+                return grants.pop()
+        raise PermissionError("subject outside grant")
+
+    @staticmethod
+    def subject_aliases(doc: SyntheticDisclosureV3) -> set[str]:
+        return {
+            name.casefold()
+            for name in (
+                doc.ticker,
+                doc.ticker.split(":")[-1],
+                doc.display_name,
+                doc.company_id,
+                *doc.aliases,
+            )
+        }
+
     def document(self, arg: Document) -> SyntheticDisclosureV3:
         doc = self.docs.get(arg.document_id) or self.direct(arg.subject)
         if (
             not doc
             or doc.document_id != arg.document_id
-            or arg.subject.casefold()
-            not in {
-                n.casefold()
-                for n in (
-                    doc.ticker,
-                    doc.ticker.split(":")[-1],
-                    doc.display_name,
-                    doc.company_id,
-                    *doc.aliases,
-                )
-            }
+            or arg.subject.casefold() not in self.subject_aliases(doc)
         ):
             raise PermissionError("document outside subject or cutoff")
         return doc
@@ -344,8 +359,8 @@ class Runtime:
         if call.name not in SCHEMAS or not self.allowed(call.name):
             raise PermissionError("operation denied")
         arg = SCHEMAS[call.name].model_validate_json(call.arguments)
-        if isinstance(arg, Scope) and arg.subject not in self.subjects:
-            raise PermissionError("subject outside grant")
+        if isinstance(arg, Scope):
+            arg.subject = self.granted_subject(arg.subject)
         if self.narrow_focus:
             if isinstance(arg, Read) and arg.table not in self.directive.tables:
                 raise PermissionError("table excluded by latest directive")
