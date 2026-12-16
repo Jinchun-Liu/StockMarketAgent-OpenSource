@@ -5,7 +5,7 @@ import { FileUp } from "lucide-react";
 import { randomId } from "@/lib/random-id";
 import { watchAccess } from "./access";
 import { base64, materialLimit, selection, version, type Material, type Request, type Upload } from "./ComposerModel";
-import { api, ApiError, message, Pending, sessions, useResource, type Schema } from "./shared";
+import { api, ApiError, Dialog, message, Pending, sessions, useResource, type Schema } from "./shared";
 import { bindingQuery, preview, type AnalysisPageV3, type FinancePoint, type LabPreviewV3 } from "./financeTypes";
 import { inspection, LabMapping, validateMapping } from "./LabMapping";
 import { LabResults } from "./LabResults";
@@ -43,6 +43,10 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
   const [result, setResult] = useState<AnalysisPageV3>();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [sourcePolicy, setSourcePolicy] = useState<"authorized_all" | "attachments_only">(
+    subject ? "authorized_all" : "attachments_only",
+  );
+  const [conflict, setConflict] = useState<Schema["ResearchPreflightResultV3"]>();
   const [question, setQuestion] = useState("请根据上传数据分析主要趋势、风险与需要进一步核验的问题。");
   const generation = useRef(0);
   const retry = useRef<{ signature: string; key: string } | null>(null);
@@ -50,6 +54,7 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
     const stop = watchAccess(change => {
       if (change.kind === "deleted") return;
       generation.current++;
+      setConflict(undefined);
       setSelected(undefined);
       setInspected(undefined);
       setResult(undefined);
@@ -70,6 +75,7 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
     if (busy) return;
     const token = ++generation.current;
     const current = () => token === generation.current;
+    setConflict(undefined);
     setBusy(label);
     setError("");
     try { await work(current); }
@@ -88,6 +94,7 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
   }
 
   function update(value: LabPreviewV3) {
+    setConflict(undefined);
     setMapping(value);
     setResult(undefined);
     setError("");
@@ -139,19 +146,27 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
     });
   }
 
-  function create() {
-    if (!result?.lab_binding_id || !selected) return;
+  function create(option?: Schema["InputConflictOptionV3"]) {
+    if (!result?.lab_binding_id || !selected || (option && !conflict?.options.includes(option))) return;
     const query = bindingQuery(result.lab_binding_id);
     const ref = mapping.subject_ref;
     const request: Request = {
-      ...version, question: question.trim(), depth: "deep", source_policy: "attachments_only", allowed_sources: [],
+      ...version, question: question.trim(), depth: "deep", allowed_sources: [],
+      source_policy: option?.source_policy ?? sourcePolicy,
+      ...(option && { conflict_resolution: option.resolution }),
       execution_mode_preference: "auto", material_refs: [selected.material_id], as_of: null,
       subjects: ref ? [{ ...version, kind: "instrument", ref, display_name: subject?.display_name ?? ref }] : [],
     };
-    void run("正在预检材料与研究权限…", async current => {
-      const check = await api<Schema["ResearchPreflightResultV3"]>(sessions + "/preflight" + query, "POST", request);
-      if (!current()) return;
-      if (check.requires_confirmation) throw new Error((check.reason ?? "研究范围冲突。") + " 请调整问题以仅使用上传材料。");
+    void run(option ? "正在创建研究…" : "正在预检材料与研究权限…", async current => {
+      if (!option) {
+        const check = await api<Schema["ResearchPreflightResultV3"]>(sessions + "/preflight" + query, "POST", request);
+        if (!current()) return;
+        if (check.requires_confirmation) {
+          if (!check.options?.length) throw new Error((check.reason ?? "研究范围冲突。") + " 请调整研究问题或来源后重试。");
+          setConflict(check);
+          return;
+        }
+      }
       const accepted = await api<Schema["ResearchSessionAcceptedV3"]>(sessions + query, "POST", request, keyFor([query, request]));
       if (current()) onCreated(accepted.session_id, result.market || mapping.columns.some(column => column.role === "open") ? "market" : "lab");
     });
@@ -205,10 +220,25 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
       </>}
       {result && <LabResults key={result.lab_binding_id} page={result} />}
       {result?.lab_binding_id && result.status !== "unavailable" && <>
-        <label>研究问题（仅上传材料）<textarea value={question} onChange={e => setQuestion(e.target.value)} /></label>
-        <button className="primary" disabled={!question.trim()} onClick={create}>绑定此数据并发起深度研究</button>
+        {subject ? <label>研究来源<select value={sourcePolicy} onChange={e => {
+          setConflict(undefined);
+          setSourcePolicy(e.target.value === "authorized_all" ? "authorized_all" : "attachments_only");
+        }}>
+          <option value="authorized_all">结合获准官方披露与上传材料</option>
+          <option value="attachments_only">仅使用上传材料</option>
+        </select></label> : <p>研究来源 · 仅使用上传材料</p>}
+        <label>研究问题<textarea value={question} onChange={e => {
+          setConflict(undefined);
+          setQuestion(e.target.value);
+        }} /></label>
+        <button className="primary" disabled={!question.trim() || !!conflict} onClick={() => create()}>绑定此数据并发起深度研究</button>
       </>}
     </fieldset>
+    {conflict && <Dialog title="确认资料范围" onClose={() => setConflict(undefined)}>
+      <p>{conflict.reason}</p>
+      <div className="row">{conflict.options.map(option =>
+        <button key={option.resolution} onClick={() => create(option)}>{option.label}</button>)}</div>
+    </Dialog>}
     {busy && <p role="status">{busy}</p>}
     {error && <p role="alert">{error}</p>}
   </section>;

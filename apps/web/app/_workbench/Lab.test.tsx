@@ -16,12 +16,13 @@ const stats = ["n", "missing", "mean", "median", "sample_std", "minimum", "maxim
     unit: "元", evidence_ids: ["cell"],
   }));
 
-function setup(columns: LabColumnV3[] = [column]) {
+function setup(columns: LabColumnV3[] = [column], directorySubject = true) {
   const created = vi.fn();
   const material = { kind: "csv", display_name: "数据.csv", material_id: "m1", status: "ready" };
   const calls: { path: string; body: Record<string, unknown>; key: string | null }[] = [];
   let reject = false;
   let conflict = false;
+  let choices = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const path = url.replace("/api/v3", "");
     const body = JSON.parse(String(init.body ?? "{}"));
@@ -39,13 +40,16 @@ function setup(columns: LabColumnV3[] = [column]) {
         sources: [{ evidence_id: "cell", title: "数据.csv", locator: "二表!D6" }],
       };
     } else if (path.startsWith("/research-sessions/preflight?")) {
-      data = { requires_confirmation: conflict, reason: "范围冲突" };
+      data = { requires_confirmation: conflict, reason: "范围冲突", options: choices ? [
+        { schema_version: "3.0", label: "只用附件", source_policy: "attachments_only", resolution: "use_attachments" },
+        { schema_version: "3.0", label: "保持手选范围", source_policy: body.source_policy, resolution: "use_manual" },
+      ] : [] };
     } else if (path.startsWith("/research-sessions?")) data = { session_id: "s1" };
     else throw new Error("Unexpected route " + path);
     return Response.json({ data });
   }));
-  render(<Lab subject={{ ref: "XNAS:NVDA", display_name: "英伟达" }} onPoint={vi.fn()} onCreated={created} />);
-  return { calls, created, fail: () => { reject = true; }, conflict: () => { conflict = true; } };
+  render(<Lab subject={directorySubject ? { ref: "XNAS:NVDA", display_name: "英伟达" } : undefined} onPoint={vi.fn()} onCreated={created} />);
+  return { calls, created, fail: () => { reject = true; }, conflict: (withChoices = false) => { conflict = true; choices = withChoices; } };
 }
 
 it("uploads, re-inspects sheets, locates an exact zero and binds the same scope at preflight and creation", async () => {
@@ -58,6 +62,8 @@ it("uploads, re-inspects sheets, locates an exact zero and binds the same scope 
   fireEvent.click(screen.getByText("确认映射并预览"));
   fireEvent.click(await screen.findByText("0.0000 元"));
   expect(screen.getByText("二表!D6", { selector: "mark" })).toBeVisible();
+  expect(screen.getByLabelText("研究来源")).toHaveValue("authorized_all");
+  fireEvent.change(screen.getByLabelText("研究来源"), { target: { value: "attachments_only" } });
   fireEvent.click(screen.getByText("绑定此数据并发起深度研究"));
   await waitFor(() => expect(created).toHaveBeenCalledWith("s1", "lab"));
   const previews = calls.filter(call => call.path.endsWith("/analysis-preview"));
@@ -73,6 +79,46 @@ it("uploads, re-inspects sheets, locates an exact zero and binds the same scope 
     material_refs: ["m1"], depth: "deep", source_policy: "attachments_only", as_of: null,
     subjects: [{ ref: "XNAS:NVDA", display_name: "英伟达" }],
   });
+});
+
+async function bindExisting() {
+  await screen.findByText("数据.csv");
+  fireEvent.change(screen.getByLabelText("已上传材料"), { target: { value: "m1" } });
+  fireEvent.click(await screen.findByText("确认映射并预览"));
+  fireEvent.click(await screen.findByText("绑定此数据并发起深度研究"));
+}
+
+it("keeps standalone files attachments-only without a directory subject", async () => {
+  const { calls, created } = setup([column], false);
+  await bindExisting();
+  await waitFor(() => expect(created).toHaveBeenCalledWith("s1", "lab"));
+  expect(calls.slice(-2).map(call => call.body.source_policy)).toEqual(["attachments_only", "attachments_only"]);
+  expect(calls.at(-1)?.body.subjects).toEqual([]);
+});
+
+it("waits for explicit preflight resolution and retains the binding, subject and material", async () => {
+  const { calls, created, conflict } = setup();
+  conflict(true);
+  await bindExisting();
+  await screen.findByRole("dialog", { name: "确认资料范围" });
+  expect(calls.at(-1)?.path).toBe("/research-sessions/preflight?lab_binding_id=binding-1");
+  expect(created).not.toHaveBeenCalled();
+  const preflight = calls.at(-1)!.body;
+  expect(preflight.source_policy).toBe("authorized_all");
+  fireEvent.click(screen.getByText("只用附件"));
+  await waitFor(() => expect(created).toHaveBeenCalledWith("s1", "lab"));
+  expect(calls.at(-1)?.path).toBe("/research-sessions?lab_binding_id=binding-1");
+  expect(calls.at(-1)?.body).toEqual({ ...preflight, source_policy: "attachments_only", conflict_resolution: "use_attachments" });
+});
+
+it("discards unresolved options when rights change", async () => {
+  const { created, conflict } = setup();
+  conflict(true);
+  await bindExisting();
+  await screen.findByText("只用附件");
+  announce({ kind: "rights" });
+  await waitFor(() => expect(screen.queryByText("只用附件")).toBeNull());
+  expect(created).not.toHaveBeenCalled();
 });
 
 it("keeps 422 mappings editable and discards stale bindings on edits and rights changes", async () => {
@@ -134,6 +180,7 @@ it("binds a dropped OHLCV file to the carried subject and opens the market view"
   fireEvent.click(screen.getByText("确认映射并预览"));
   fireEvent.click(await screen.findByText("绑定此数据并发起深度研究"));
   await waitFor(() => expect(created).toHaveBeenCalledWith("s1", "market"));
+  expect(calls.slice(-2).map(call => call.body.source_policy)).toEqual(["authorized_all", "authorized_all"]);
   expect(calls.find(call => call.body.mode === "confirm")?.body).toMatchObject({
     subject_ref: "XNAS:NVDA", currency: "USD", date_format: "iso", timezone: "America/New_York", adjustment: "raw",
   });

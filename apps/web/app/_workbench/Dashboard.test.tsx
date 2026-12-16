@@ -66,6 +66,23 @@ describe("财经Agent dashboard", () => {
     show("fundamentals");
     expect(await screen.findByRole("alert")).toHaveTextContent("不一致");
   });
+  it("accepts TTM valuation alongside FY peer metrics", async () => {
+    const series = [
+      {panel_id:"peer_metrics", metric_id:"revenue", window:"fy", label:"同行营收"},
+      {panel_id:"valuation", metric_id:"pe", window:"ttm", label:"滚动市盈率"},
+    ].map(s => ({...s, plot:"table", role:"value", subject_ref:"XNAS:NVDA", points:[{...point,label:s.label}]}));
+    vi.stubGlobal("fetch",vi.fn(async () => reply({...base,view:"peers",series})));
+    show("peers");
+    expect(await screen.findByText("滚动市盈率")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it.each([["peer_metrics", "ttm"], ["valuation", "quarter"]])(
+    "rejects unrelated peer window mismatches %s / %s", async (panel_id, window) => {
+      vi.stubGlobal("fetch", vi.fn(async () => reply({...base,view:"peers",series:[{panel_id, window}]})));
+      show("peers");
+      expect(await screen.findByRole("alert")).toHaveTextContent("不一致");
+    },
+  );
   it("rejects a cross-version market page", async () => {
     vi.stubGlobal("fetch",vi.fn(async () => reply({...base,view:"market",version:1})));
     show("market");

@@ -124,7 +124,9 @@ export function matchesSnapshot(page: AnalysisPageV3, report: Report, query: Que
   return page.schema_version === "3.1" && page.session_id === report.session_id && page.version === report.version &&
     page.view === query.view && page.data_authenticity === report.data_authenticity &&
     Date.parse(page.as_of) === Date.parse(report.as_of) &&
-    (query.view !== "fundamentals" && query.view !== "peers" || page.series.every(s => s.window === query.window)) &&
+    (query.view !== "fundamentals" && query.view !== "peers" || page.series.every(s =>
+      s.window === query.window || (query.view === "peers" && s.panel_id === "valuation" && s.window === "ttm")
+    )) &&
     (query.view !== "trace" || page.calculation_id === query.ref) &&
     (query.view !== "market" || !page.market || page.market.interval === query.window);
 }

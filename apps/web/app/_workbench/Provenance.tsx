@@ -4,8 +4,33 @@ import { SourceTable } from "./ReaderValues";
 import { Pending, sessions, stamp, useResource, type Schema } from "./shared";
 import { Button, Separator, Sheet } from "./ui";
 
+function citationUrl(value: string | null): string | null {
+  if (!value || !/^https:\/\//i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    // URL normalizes short, numeric and hexadecimal IPv4 forms before classification.
+    const host = url.hostname.replace(/\.+$/, "");
+    if (host.startsWith("[")) {
+      // Only global unicast IPv6 literals. This also excludes IPv4-mapped local addresses.
+      return /^\[[23][\da-f]{3}:/.test(host) ? url.href : null;
+    }
+    if (!host.includes(".") || host.endsWith(".localhost") || host.endsWith(".local")) return null;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+      const [a = 0, b = 0] = host.split(".").map(Number);
+      if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+          (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+          (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+          (a === 198 && (b === 18 || b === 19))) return null;
+    }
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 export function Citation({source}: {source: AnalysisSourceV3}) {
-  const url = source.url && /^https:\/\//i.test(source.url) ? source.url : null;
+  const url = citationUrl(source.url);
   return <div>
     {url ? <a href={url} target="_blank" rel="noopener noreferrer">{source.title} ↗</a> : <strong>{source.title}</strong>}
     <p>{source.locator}</p>
@@ -18,16 +43,18 @@ function Evidence({report, id, source}: {report: Report; id: string; source: Ana
     sessions + "/" + encodeURIComponent(report.session_id) + "/evidence/" + encodeURIComponent(id) + "?version=" + report.version, true);
   const item = resource.data;
   if (!item) return <Pending resource={resource}/>;
-  if (item.evidence_id !== id || item.redacted) return <p role="status">{item.redaction_reason ?? "原文不可用"}</p>;
+  if (item.evidence_id !== id) return <p role="status">原文不可用</p>;
   return <>
     {source && <Citation source={source}/>}
     <p>{item.document_key} · {item.document_version} · {item.section_path.join(" / ")} {item.page != null && "第 " + item.page + " 页"}</p>
-    {item.excerpt && <blockquote>{item.excerpt}</blockquote>}
-    {item.table_preview && <SourceTable table={item.table_preview}/>}
-    {item.revision_chain.map(entry => <div key={entry.revision_no}>
-      第 {entry.revision_no} 版 · {entry.previous_value ?? "—"} → {entry.corrected_value ?? "—"}
-      <p>{entry.summary_of_change} · {stamp(entry.known_at)}</p>
-    </div>)}
+    {item.redacted ? <p role="status">{item.redaction_reason ?? "原文已脱敏"}</p> : <>
+      {item.excerpt && <blockquote>{item.excerpt}</blockquote>}
+      {item.table_preview && <SourceTable table={item.table_preview}/>}
+      {item.revision_chain.map(entry => <div key={entry.revision_no}>
+        第 {entry.revision_no} 版 · {entry.previous_value ?? "—"} → {entry.corrected_value ?? "—"}
+        <p>{entry.summary_of_change} · {stamp(entry.known_at)}</p>
+      </div>)}
+    </>}
   </>;
 }
 
@@ -41,7 +68,7 @@ export function Provenance({report, page, selection, close}: {
   const resource = useResource<AnalysisPageV3>(query.ref ? analysisPath(report, query, cursor) : null, true);
   const trace = resource.data && matchesSnapshot(resource.data, report, query) ? resource.data : null;
   const ids = typeof selection === "string" ? [selection] : [...new Set([
-    ...("event_ids" in selection ? selection.event_ids : []), ...selection.evidence_ids,
+    ...selection.evidence_ids, ...("event_ids" in selection ? selection.event_ids : []),
     ...(trace?.sources.map(source => source.evidence_id) ?? []),
   ])];
   const id = ids.includes(chosen) ? chosen : ids[0];
