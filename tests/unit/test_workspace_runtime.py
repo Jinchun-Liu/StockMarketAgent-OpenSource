@@ -476,8 +476,17 @@ def test_compose_targets_are_pinned_isolated_and_loopback_only() -> None:
 
     assert "name" not in compose
     assert "env_file" not in compose["x-python-service"]
-    assert not re.findall(r"(?<!\$)\$\{", compose_text)
     services = compose["services"]
+    agent = "${SEC_EDGAR_USER_AGENT:-}"
+    assert compose_text.count(agent) == 2
+    assert not re.search(r"(?<!\$)\$\{", compose_text.replace(agent, ""))
+    base = compose["x-python-service"]["environment"]
+    assert "SEC_EDGAR_USER_AGENT" not in base
+    for name, service in services.items():
+        if name in {"api", "worker"}:
+            assert service["environment"] == {**base, "SEC_EDGAR_USER_AGENT": agent}
+        else:
+            assert "SEC_EDGAR_USER_AGENT" not in service.get("environment", {})
     assert "redis" not in services
     assert "minio" not in services
     assert "@sha256:" in services["postgres"]["image"]

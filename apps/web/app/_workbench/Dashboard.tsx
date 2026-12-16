@@ -26,7 +26,7 @@ function Highlights({page, select}: {page: AnalysisPageV3; select: (point: Finan
     if (!last) return null;
     const changes = page.series.filter(other => other.subject_ref === s.subject_ref && other.metric_id === s.metric_id &&
       ["yoy","qoq","delta_pp"].includes(other.role));
-    const source = page.sources.find(source => last.evidence_ids.includes(source.evidence_id));
+    const source = page.sources.find(source => last.evidence_ids?.includes(source.evidence_id));
     return <Card key={[s.panel_id,s.subject_ref,s.metric_id].join("/")}>
       <small>{s.label} · {last.period}</small>
       <Button variant="ghost" onClick={() => select(last)}>{last.value ?? last.incomparable_reason ?? "暂无披露"} {last.unit}</Button>

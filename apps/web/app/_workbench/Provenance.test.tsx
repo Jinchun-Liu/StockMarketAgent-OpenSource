@@ -53,6 +53,19 @@ it("shows neither metadata nor a reason returned for another evidence id", async
   expect(screen.queryByText(/申报文件|另一条记录|合并报表|第二份/)).toBeNull();
 });
 
+it("shows a missing chart point without inventing an evidence reference", () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const point: FinancePoint = {
+    schema_version: "3.0", chart_point_id: "missing", period: "2026", label: "经营现金流",
+    unit: "万元", value: null, is_missing: true, is_corrected: false,
+  };
+  render(<Provenance report={report} page={page} selection={point} close={vi.fn()}/>);
+  expect(screen.getByRole("heading", { name: /经营现金流 · 缺失/ })).toBeVisible();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it("opens the clicked disclosure when two filings share the same market bar", async () => {
   const fetcher = vi.fn(async (path: string) => path.includes("view=trace")
     ? reply({ ...page, view: "trace", market: null, calculation_id: "bar", formula: "identity.v1" })

@@ -39,7 +39,7 @@ function CalibrationResults({view, cohort, children}: {
     <small>全部记录 · 截点 {stamp(page.as_of)}（上海）</small>
     {page.gaps.map(gap => <p key={gap}>{gap}</p>)}
     {page.status !== "unavailable" && <>
-      <FinancePlots page={page} onPoint={point => setIds(point.evidence_ids)}/>
+      <FinancePlots page={page} onPoint={point => setIds(point.evidence_ids ?? [])}/>
       {!!ids.length && <Sheet title="复盘依据" onClose={() => setIds([])}>
         {page.sources.filter(source => ids.includes(source.evidence_id)).map(source =>
           <Citation key={source.evidence_id} source={source}/>)}

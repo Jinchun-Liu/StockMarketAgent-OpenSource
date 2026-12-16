@@ -1,113 +1,23 @@
 import { api, sessions, type Schema } from "./shared";
 
-export type AnalysisViewV3 = "overview" | "memo" | "fundamentals" | "market" | "peers" | "lab" | "trace" | "calibration";
-export type WindowV3 = "fy" | "quarter" | "ytd" | "ttm" | "day" | "week" | "sample";
-export type PlotV3 = "spark" | "line" | "bar" | "waterfall" | "donut" | "treemap" | "scatter" |
-  "radar" | "heatmap" | "histogram" | "boxplot" | "area" | "ma" | "table";
+export type AnalysisPageV3 = Schema["AnalysisPageV3"];
+export type AnalysisViewV3 = Schema["AnalysisViewV3"];
+export type AnalysisSourceV3 = Schema["AnalysisSourceV3"];
+export type MetricSeriesV3 = Schema["MetricSeriesV3"];
+export type ChartDataPointV3 = Schema["ChartDataPointV3"];
+export type MarketSeriesV3 = Schema["MarketSeriesV3"];
+export type PriceBarV3 = Schema["PriceBarV3"];
+export type StatSummaryV3 = Schema["StatSummaryV3"];
+export type LabColumnV3 = Schema["LabColumnV3"];
+export type LabPreviewV3 = Schema["LabPreviewV3"];
+
 export type Report = Schema["ReportVersionV3"];
 export type DataAuthenticityLabelV3 = Report["data_authenticity"];
-export type ChartDataPointV3 = Required<Schema["ChartDataPointV3"]>;
+export type FinanceV31 = Pick<AnalysisPageV3, "schema_version">;
+export type WindowV3 = MetricSeriesV3["window"];
+export type PlotV3 = MetricSeriesV3["plot"];
 export type FinancePoint = ChartDataPointV3 | PriceBarV3;
 export type View = Exclude<AnalysisViewV3, "trace" | "calibration">;
-
-export interface FinanceV31 {
-  schema_version: "3.1";
-}
-
-export interface MetricSeriesV3 extends FinanceV31 {
-  panel_id: string;
-  subject_ref: string;
-  metric_id: string;
-  label: string;
-  unit: string;
-  window: WindowV3;
-  plot: PlotV3;
-  role: string;
-  points: ChartDataPointV3[];
-}
-
-export interface PriceBarV3 extends FinanceV31 {
-  day: string;
-  open: string;
-  high: string;
-  low: string;
-  close: string;
-  volume: string;
-  known_at: string;
-  calculation_id: string;
-  evidence_ids: string[];
-  event_ids: string[];
-  incomplete: boolean;
-}
-
-export interface MarketSeriesV3 extends FinanceV31 {
-  subject_ref: string;
-  source_id: string;
-  currency: string;
-  timezone: string;
-  interval: "day" | "week";
-  adjustment: "raw" | "split";
-  adjustment_version: string;
-  bars: PriceBarV3[];
-}
-
-export interface StatSummaryV3 extends FinanceV31 {
-  column_id: string;
-  items: ChartDataPointV3[];
-}
-
-export interface AnalysisSourceV3 extends FinanceV31 {
-  evidence_id: string;
-  source_id: string;
-  kind: "official_filing" | "governed_web" | "user_material" | "synthetic_demo" | "market_data" | "hypothesis_review";
-  title: string;
-  url: string | null;
-  locator: string;
-  disclosed_at: string | null;
-  retrieved_at: string;
-  known_at: string;
-}
-
-export interface LabColumnV3 extends FinanceV31 {
-  column_id: string;
-  label: string;
-  role: "ignore" | "date" | "category" | "value" | "open" | "high" | "low" | "close" | "volume";
-  unit: string | null;
-  multiplier: string;
-}
-
-export interface LabPreviewV3 extends FinanceV31 {
-  mode: "inspect" | "confirm";
-  table_id: string | null;
-  columns: LabColumnV3[];
-  subject_ref: string | null;
-  currency: string | null;
-  timezone: string | null;
-  date_format: "iso" | "ymd" | "mdy" | "dmy" | "excel" | null;
-  adjustment: "raw" | "split" | null;
-}
-
-export interface AnalysisPageV3 extends FinanceV31 {
-  view: AnalysisViewV3;
-  session_id: string | null;
-  version: number | null;
-  material_id: string | null;
-  lab_binding_id: string | null;
-  as_of: string;
-  data_authenticity: DataAuthenticityLabelV3;
-  status: "ready" | "partial" | "unavailable";
-  series: MetricSeriesV3[];
-  market: MarketSeriesV3 | null;
-  stats: StatSummaryV3[];
-  sources: AnalysisSourceV3[];
-  tables: string[];
-  columns: LabColumnV3[];
-  calculation_id: string | null;
-  formula: string | null;
-  gaps: string[];
-  has_more: boolean;
-  next_cursor: string | null;
-}
 
 export type Query =
   | {view: "trace"; ref: string}

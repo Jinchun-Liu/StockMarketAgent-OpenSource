@@ -68,7 +68,7 @@ export function Provenance({report, page, selection, close}: {
   const resource = useResource<AnalysisPageV3>(query.ref ? analysisPath(report, query, cursor) : null, true);
   const trace = resource.data && matchesSnapshot(resource.data, report, query) ? resource.data : null;
   const ids = typeof selection === "string" ? [selection] : [...new Set([
-    ...selection.evidence_ids, ...("event_ids" in selection ? selection.event_ids : []),
+    ...(selection.evidence_ids ?? []), ...("event_ids" in selection ? selection.event_ids : []),
     ...(trace?.sources.map(source => source.evidence_id) ?? []),
   ])];
   const id = ids.includes(chosen) ? chosen : ids[0];
@@ -84,7 +84,7 @@ export function Provenance({report, page, selection, close}: {
         <h3>{series.label}</h3>
         {series.points.map(input => <div key={input.chart_point_id}>
           {input.period} · {input.label}　{input.value ?? input.incomparable_reason} {input.unit}
-          {input.evidence_ids.map(key => <Button key={key} onClick={() => choose(key)}>{key}</Button>)}
+          {input.evidence_ids?.map(key => <Button key={key} onClick={() => choose(key)}>{key}</Button>)}
         </div>)}
       </section>)}
       {trace.gaps.map(gap => <p key={gap}>{gap}</p>)}

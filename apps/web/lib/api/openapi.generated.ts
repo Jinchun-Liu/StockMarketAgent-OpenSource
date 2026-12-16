@@ -778,6 +778,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v3/materials/{material_id}/analysis-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Analysis Preview */
+        post: operations["analysis_preview_api_v3_materials__material_id__analysis_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v3/methods": {
         parameters: {
             query?: never;
@@ -1010,6 +1027,23 @@ export interface paths {
         };
         /** Report */
         get: operations["report_api_v3_research_sessions__session_id__results__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v3/research-sessions/{session_id}/results/{version}/analyses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analyses */
+        get: operations["analyses_api_v3_research_sessions__session_id__results__version__analyses_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1333,6 +1367,99 @@ export interface components {
              */
             schema_version: "3.0";
         };
+        /** AnalysisPageV3 */
+        AnalysisPageV3: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Calculation Id */
+            calculation_id: string | null;
+            /** Columns */
+            columns: components["schemas"]["LabColumnV3"][];
+            /**
+             * Data Authenticity
+             * @enum {string}
+             */
+            data_authenticity: "licensed_real" | "synthetic_demo" | "dev_only_unverified";
+            /** Formula */
+            formula: string | null;
+            /** Gaps */
+            gaps: string[];
+            /** Has More */
+            has_more: boolean;
+            /** Lab Binding Id */
+            lab_binding_id: string | null;
+            market: components["schemas"]["MarketSeriesV3"] | null;
+            /** Material Id */
+            material_id: string | null;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+            /** Series */
+            series: components["schemas"]["MetricSeriesV3"][];
+            /** Session Id */
+            session_id: string | null;
+            /** Sources */
+            sources: components["schemas"]["AnalysisSourceV3"][];
+            /** Stats */
+            stats: components["schemas"]["StatSummaryV3"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "partial" | "unavailable";
+            /** Tables */
+            tables: string[];
+            /** Version */
+            version: number | null;
+            view: components["schemas"]["AnalysisViewV3"];
+        };
+        /** AnalysisSourceV3 */
+        AnalysisSourceV3: {
+            /** Disclosed At */
+            disclosed_at: string | null;
+            /** Evidence Id */
+            evidence_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "official_filing" | "governed_web" | "user_material" | "synthetic_demo" | "market_data" | "hypothesis_review";
+            /**
+             * Known At
+             * Format: date-time
+             */
+            known_at: string;
+            /** Locator */
+            locator: string;
+            /**
+             * Retrieved At
+             * Format: date-time
+             */
+            retrieved_at: string;
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+            /** Source Id */
+            source_id: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+        };
+        /**
+         * AnalysisViewV3
+         * @enum {string}
+         */
+        AnalysisViewV3: "overview" | "memo" | "fundamentals" | "market" | "peers" | "lab" | "trace" | "calibration";
         /** ApiResponse[ActiveTargetState] */
         ApiResponse_ActiveTargetState_: {
             data: components["schemas"]["ActiveTargetState"];
@@ -1341,6 +1468,11 @@ export interface components {
         /** ApiResponse[AdminKeyOperationResultV3] */
         ApiResponse_AdminKeyOperationResultV3_: {
             data: components["schemas"]["AdminKeyOperationResultV3"];
+            meta: components["schemas"]["ResponseMeta"];
+        };
+        /** ApiResponse[AnalysisPageV3] */
+        ApiResponse_AnalysisPageV3_: {
+            data: components["schemas"]["AnalysisPageV3"];
             meta: components["schemas"]["ResponseMeta"];
         };
         /** ApiResponse[Annotated[Union[EventEvidenceView, EventEvidenceViewV1_1, EventEvidenceViewV1_2], FieldInfo(annotation=NoneType, required=True, discriminator='schema_version')]] */
@@ -3399,6 +3531,54 @@ export interface components {
          * @enum {string}
          */
         InterpretationStatus: "generated" | "fallback";
+        /** LabColumnV3 */
+        LabColumnV3: {
+            /** Column Id */
+            column_id: string;
+            /** Label */
+            label: string;
+            /** Multiplier */
+            multiplier: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "ignore" | "date" | "category" | "value" | "open" | "high" | "low" | "close" | "volume";
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+            /** Unit */
+            unit: string | null;
+        };
+        /** LabPreviewV3 */
+        LabPreviewV3: {
+            /** Adjustment */
+            adjustment: ("raw" | "split") | null;
+            /** Columns */
+            columns: components["schemas"]["LabColumnV3"][];
+            /** Currency */
+            currency: string | null;
+            /** Date Format */
+            date_format: ("iso" | "ymd" | "mdy" | "dmy" | "excel") | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "inspect" | "confirm";
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+            /** Subject Ref */
+            subject_ref: string | null;
+            /** Table Id */
+            table_id: string | null;
+            /** Timezone */
+            timezone: string | null;
+        };
         /** LessonCandidateV3 */
         LessonCandidateV3: {
             evaluation?: components["schemas"]["LessonEvaluationReceiptV3"] | null;
@@ -3509,6 +3689,36 @@ export interface components {
              * @default false
              */
             verified: boolean;
+        };
+        /** MarketSeriesV3 */
+        MarketSeriesV3: {
+            /**
+             * Adjustment
+             * @enum {string}
+             */
+            adjustment: "raw" | "split";
+            /** Adjustment Version */
+            adjustment_version: string;
+            /** Bars */
+            bars: components["schemas"]["PriceBarV3"][];
+            /** Currency */
+            currency: string;
+            /**
+             * Interval
+             * @enum {string}
+             */
+            interval: "day" | "week";
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+            /** Source Id */
+            source_id: string;
+            /** Subject Ref */
+            subject_ref: string;
+            /** Timezone */
+            timezone: string;
         };
         /** MarketStructureDimension */
         MarketStructureDimension: {
@@ -3774,6 +3984,34 @@ export interface components {
              * @constant
              */
             schema_version: "3.0";
+        };
+        /** MetricSeriesV3 */
+        MetricSeriesV3: {
+            /** Label */
+            label: string;
+            /** Metric Id */
+            metric_id: string;
+            /** Panel Id */
+            panel_id: string;
+            /**
+             * Plot
+             * @enum {string}
+             */
+            plot: "spark" | "line" | "bar" | "waterfall" | "donut" | "treemap" | "scatter" | "radar" | "heatmap" | "histogram" | "boxplot" | "area" | "ma" | "table";
+            /** Points */
+            points: components["schemas"]["ChartDataPointV3"][];
+            /** Role */
+            role: string;
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+            /** Subject Ref */
+            subject_ref: string;
+            /** Unit */
+            unit: string;
+            window: components["schemas"]["WindowV3"];
         };
         /** ModelInterpretation */
         ModelInterpretation: {
@@ -4276,6 +4514,42 @@ export interface components {
          * @enum {string}
          */
         PressureMode: "post_close" | "intraday_10m";
+        /** PriceBarV3 */
+        PriceBarV3: {
+            /** Calculation Id */
+            calculation_id: string;
+            /** Close */
+            close: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Event Ids */
+            event_ids: string[];
+            /** Evidence Ids */
+            evidence_ids: string[];
+            /** High */
+            high: string;
+            /** Incomplete */
+            incomplete: boolean;
+            /**
+             * Known At
+             * Format: date-time
+             */
+            known_at: string;
+            /** Low */
+            low: string;
+            /** Open */
+            open: string;
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+            /** Volume */
+            volume: string;
+        };
         /**
          * ProblemDetails
          * @description RFC 9457-compatible error with stable project extensions.
@@ -6681,6 +6955,18 @@ export interface components {
          * @enum {string}
          */
         SourceRuntimeModeV1_2: "demo_replay" | "dev_live" | "public_static" | "authorized";
+        /** StatSummaryV3 */
+        StatSummaryV3: {
+            /** Column Id */
+            column_id: string;
+            /** Items */
+            items: components["schemas"]["ChartDataPointV3"][];
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "3.1";
+        };
         /** ApiResponse[ResearchSessionPage] */
         stock_assistant__contracts__api__ApiResponse_ResearchSessionPage___1: {
             data: components["schemas"]["stock_assistant__contracts__research_legacy_sessions__ResearchSessionPage"];
@@ -7596,6 +7882,11 @@ export interface components {
              */
             schema_version: "3.0";
         };
+        /**
+         * WindowV3
+         * @enum {string}
+         */
+        WindowV3: "fy" | "quarter" | "ytd" | "ttm" | "day" | "week" | "sample";
         /** WorkbenchBootstrapV3 */
         WorkbenchBootstrapV3: {
             /** Actor Id */
@@ -12398,6 +12689,7 @@ export interface operations {
     list_hypotheses_api_v3_hypotheses_get: {
         parameters: {
             query?: {
+                cohort?: "licensed_real" | "synthetic_demo" | "dev_only_unverified";
                 cursor?: string | null;
                 limit?: number;
                 view?: ("pending" | "needs_supplement" | "verified" | "stopped") | null;
@@ -12415,6 +12707,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_HypothesisPageV3_"];
+                    "application/vnd.stockassistant.calibration.v3.1+json": components["schemas"]["ApiResponse_AnalysisPageV3_"];
                 };
             };
             /** @description UNAUTHENTICATED */
@@ -13744,6 +14037,106 @@ export interface operations {
             };
         };
     };
+    analysis_preview_api_v3_materials__material_id__analysis_preview_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                material_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabPreviewV3"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AnalysisPageV3_"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PERMISSION_DENIED / RIGHTS_BLOCKED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description VALIDATION_ERROR / UNPROCESSABLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     methods_api_v3_methods_get: {
         parameters: {
             query?: never;
@@ -14223,7 +14616,9 @@ export interface operations {
     };
     create_session_api_v3_research_sessions_post: {
         parameters: {
-            query?: never;
+            query?: {
+                lab_binding_id?: string | null;
+            };
             header: {
                 "Idempotency-Key": string;
             };
@@ -14705,7 +15100,9 @@ export interface operations {
     };
     evidence_api_v3_research_sessions__session_id__evidence__evidence_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: number | null;
+            };
             header?: never;
             path: {
                 evidence_id: string;
@@ -15288,6 +15685,106 @@ export interface operations {
             };
         };
     };
+    analyses_api_v3_research_sessions__session_id__results__version__analyses_get: {
+        parameters: {
+            query: {
+                cursor?: string | null;
+                ref?: string | null;
+                view: components["schemas"]["AnalysisViewV3"];
+                window?: components["schemas"]["WindowV3"] | null;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AnalysisPageV3_"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PERMISSION_DENIED / RIGHTS_BLOCKED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description CONFLICT / IDEMPOTENCY_MISMATCH / VERSION_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description PAYLOAD_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description VALIDATION_ERROR / UNPROCESSABLE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description QUOTA_EXCEEDED / BUDGET_EXHAUSTED / RATE_LIMITED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     compare_api_v3_research_sessions__session_id__versions_compare_get: {
         parameters: {
             query: {
@@ -15387,7 +15884,9 @@ export interface operations {
     };
     preflight_api_v3_research_sessions_preflight_post: {
         parameters: {
-            query?: never;
+            query?: {
+                lab_binding_id?: string | null;
+            };
             header: {
                 "Idempotency-Key": string;
             };

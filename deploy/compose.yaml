@@ -2,7 +2,7 @@ x-python-service: &python-service
   build:
     context: ..
     dockerfile: deploy/docker/python.Dockerfile
-  environment:
+  environment: &python-environment
     APP_ENV: development
     APP_NAME: StockMarketAgent
     APP_VERSION: 0.1.0
@@ -126,6 +126,9 @@ services:
 
   api:
     <<: *python-service
+    environment:
+      <<: *python-environment
+      SEC_EDGAR_USER_AGENT: ${SEC_EDGAR_USER_AGENT:-}
     command: ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
       migrate:
@@ -151,6 +154,9 @@ services:
 
   worker:
     <<: *python-service
+    environment:
+      <<: *python-environment
+      SEC_EDGAR_USER_AGENT: ${SEC_EDGAR_USER_AGENT:-}
     command: ["celery", "-A", "apps.worker.celery_app:celery_app", "worker", "--loglevel=INFO"]
     depends_on:
       migrate:
