@@ -34,7 +34,7 @@ export function AuthGate({ onLogin }: LoginProps) {
   const [device, setDevice] = useState(deviceName);
   return (
     <section className="wb-page wb-login stack">
-      <h1>StockMarketAgent 研究工作台</h1>
+      <h1>财经Agent 研究工作台</h1>
       <p>请输入授权访问密钥。验证通过后将自动绑定当前设备，后续无需重复登录。</p>
       <form className="stack wb-entry" autoComplete="off" onSubmit={async event => {
         event.preventDefault();

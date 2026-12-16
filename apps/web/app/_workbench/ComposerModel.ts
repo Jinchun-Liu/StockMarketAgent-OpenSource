@@ -15,6 +15,11 @@ export const defaultOptions: Options = {
   output: { ...version, layout: "one_page", style: "plain", language: "zh-CN" },
 };
 export const depthLabels = { quick: "快速了解", standard: "标准研究", deep: "深度研究" };
+export const webScope = { source_policy: "custom", allowed_sources: ["sec-edgar", "governed-web"] } satisfies Pick<Options, "source_policy" | "allowed_sources">;
+export function isWebScope(options: Pick<Options, "source_policy" | "allowed_sources">) {
+  return options.source_policy === "custom" && options.allowed_sources?.length === 2 &&
+    webScope.allowed_sources.every(id => options.allowed_sources?.includes(id));
+}
 export const sourceLabels = {
   official_disclosures_only: "只看正式披露", attachments_only: "仅附件",
   authorized_all: "全部已授权来源", custom: "自定义来源",

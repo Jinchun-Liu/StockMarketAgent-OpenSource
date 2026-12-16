@@ -47,9 +47,9 @@ function Chrome({ children }: { children: React.ReactNode }) {
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <header className="topbar">
         <div className="topbar-inner">
-          <Link className="brand" href="/" aria-label="StockMarketAgent 首页">
+          <Link className="brand" href="/" aria-label="财经Agent 首页">
             <span className="brand-mark" aria-hidden="true">S</span>
-            <span>StockMarketAgent</span>
+            <span>财经Agent</span>
           </Link>
           <nav className="primary-nav" aria-label="主要导航">
             <Link aria-current={pathname === "/" ? "page" : undefined} href="/">新研究</Link>

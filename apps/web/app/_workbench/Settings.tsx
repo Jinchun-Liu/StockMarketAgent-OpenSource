@@ -19,7 +19,7 @@ const version = { schema_version: "3.0" } as const;
 const rights = {
   allow_raw_disclosure_text: "允许展示披露原文",
   allow_external_model_export: "允许向外部模型发送资料",
-  allow_governed_web: "允许访问受控网页",
+  allow_governed_web: "允许访问受控网页（联网检索）",
 } as const;
 const plugins: Record<Plugin["plugin_id"], string> = {
   "instrument-directory": "证券目录", "filings-disclosures": "公告与披露",
@@ -78,6 +78,7 @@ function Account({ bootstrap, onSwitch, refresh, status, onLogout }: Props) {
     <section className="wb-entry stack">
       <h2>数据与外发权限</h2>
       <small>撤销后，正在执行的研究、原文核查和导出都会按新权限收窄范围。</small>
+      <small>联网资讯还需启用受控网页插件、允许模型外发，并在在线研究中选择联网来源。</small>
       {(Object.keys(rights) as (keyof typeof rights)[]).map(key =>
         <label key={key} className="row wb-between">{rights[key]}
           <input type="checkbox" checked={bootstrap.permissions[key]} disabled={action.pending}

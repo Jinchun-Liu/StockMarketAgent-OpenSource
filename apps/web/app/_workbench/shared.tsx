@@ -49,6 +49,7 @@ async function request<T>(
   body?: unknown,
   key?: string,
   option?: SyntheticReplay | { adminKey: string },
+  accept = "application/json",
 ): Promise<{ data: T; headers: Headers }> {
   const { signal } = identity;
   let response: Response;
@@ -60,7 +61,7 @@ async function request<T>(
       redirect: "error",
       signal,
       headers: {
-        Accept: "application/json",
+        Accept: accept,
         ...(path === "/auth/admin/keys" && typeof option === "object" ? { "X-V3-Admin-Key": option.adminKey } : {}),
         ...(typeof option === "string" ? { "X-V3-Synthetic-Replay": option } : {}),
         ...(method === "GET" ? {} : { "Idempotency-Key": key ?? randomId() }),
@@ -97,7 +98,7 @@ async function request<T>(
 export async function api<T>(...args: Parameters<typeof request>): Promise<T> {
   return (await request<T>(...args)).data;
 }
-export function useResource<T>(path: string | null, reauthorize = false) {
+export function useResource<T>(path: string | null, reauthorize = false, accept = "application/json") {
   const [epoch, setEpoch] = useState(0);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{
@@ -110,7 +111,7 @@ export function useResource<T>(path: string | null, reauthorize = false) {
     const read = () => {
       if (removed) return;
       const token = ++generation;
-      request<T>(path).then(
+      request<T>(path, "GET", undefined, undefined, undefined, accept).then(
         ({ data, headers }) => {
           if (token === generation) setResult({ path, epoch, revision, data, headers });
         },
@@ -149,7 +150,7 @@ export function useResource<T>(path: string | null, reauthorize = false) {
       if (stopChecking) stopChecking();
       if (stopWatching) stopWatching();
     };
-  }, [path, epoch, revision, reauthorize]);
+  }, [path, epoch, revision, reauthorize, accept]);
   const current = result?.path === path && result.epoch === epoch ? result : undefined;
   const reload = useCallback(() => setEpoch((n) => n + 1), []);
   const refresh = useCallback(() => setRevision((n) => n + 1), []);

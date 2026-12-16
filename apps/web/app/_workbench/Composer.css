@@ -23,6 +23,17 @@
 }
 .wb .cq textarea::placeholder { color: var(--muted); opacity: 1; }
 .wb .cq-input > .row { margin-top: 12px; }
+.wb .cq-plan {
+  border: 0; margin: 16px 0 0; padding: 0; min-inline-size: 0;
+  display: grid; gap: 8px; font-size: 14px;
+}
+.wb .cq-plan strong { min-width: 3em; color: var(--muted); }
+.wb .cq-plan button { min-height: 44px; padding: 6px 14px; }
+.wb .cq-plan small { color: var(--muted); }
+@media (max-width: 540px) {
+  .wb .cq-plan strong { width: 100%; }
+  .wb .cq-plan button { flex: 1 1 auto; }
+}
 .wb .cq-tools { gap: 4px; }
 .wb .cq-tools > button:not(.primary), .wb .cq-presets button {
   color: var(--ink); background: transparent; border: 1px solid transparent; padding: 6px 10px;

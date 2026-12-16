@@ -49,9 +49,14 @@ pinned to a release/commit/revision and artifact hash before integration.
 | PaddleOCR | selected fallback | scanned Chinese document OCR | Apache-2.0 code | Model/data license and numeric OCR gold test | No |
 | RapidFuzz | selected | bounded title/entity fuzzy matching | MIT | Candidate matching only; deterministic thresholds/version | No |
 | datasketch | selected | MinHash/LSH near-duplicate candidate retrieval | MIT | Candidate retrieval only; serialized index/version controlled | No |
-| Apache ECharts | selected | breadth, distribution and data-quality charts | Apache-2.0 | No K-line role; pin npm version; frontend never recomputes backend business rules | No |
-| TradingView Lightweight Charts | selected | sole OHLCV, volume and intraday financial chart renderer | Apache-2.0 | Preserve required TradingView attribution and link; render backend-calculated annotations only | No |
-| shadcn/ui | selected | maintainable local UI primitives | MIT | Imported component source becomes project-maintained; no business logic copy | No |
+| Apache ECharts | present | 6.1.0, modular client-only financial analysis plots | Apache-2.0 | Keep LICENSE/NOTICE and zrender attribution. No candlesticks or financial calculations. | No |
+| TradingView Lightweight Charts | present | 5.4.0, OHLCV, volume, supplied moving averages and filings | Apache-2.0 | Keep [NOTICE](https://github.com/tradingview/lightweight-charts/blob/master/NOTICE) and visible [TradingView](https://www.tradingview.com/) attribution. No data rights conveyed. | No |
+| shadcn/ui | present | local controlled component source v3.1 in apps/web/app/_workbench/ui, no CLI runtime | MIT | [shadcn © 2023](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md). Styling helpers class-variance-authority 0.7.1, clsx 2.1.1 and tailwind-merge 3.7.3 (MIT). | No |
+| Radix Primitives | present | @radix-ui/react-dialog and popover 1.3.4, scroll-area 1.4.3, select 2.4.4, separator 1.2.3, slot 1.5.3, tabs 1.2.4, tooltip 1.4.4 | MIT | Accessible workbench components only. | No |
+| Tailwind CSS | present | tailwindcss and @tailwindcss/postcss 4.3.5 | MIT | Prefixed workbench utilities only, no Preflight. | No |
+| Lucide | present | lucide-react 1.93.0 named icons | ISC, MIT for Feather-derived icons | Preserve package license and copyright. | No |
+| SEC EDGAR API | interface | [Directory, filings and XBRL](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) through the authorized backend | SEC access policy and issuer rights | Identified server requests only. Link permitted original filings, respect rate, retention, display, export and model-transfer grants independently. | No |
+| OpenAI Responses web_search | interface | governed public research and attributed source links | OpenAI service terms and publisher rights | Explicit permission and budget required for external queries. No private uploads. Retain only authorized references and display clickable citations. | No |
 | Apprise | selected | optional outbound notification adapter | BSD-2-Clause | Transport allowlist, secret provider, minimal payload, idempotency | No |
 | OpenTelemetry | selected | traces and metric context | Apache-2.0 | Canonical metric registry and sensitive-attribute filtering | No |
 | Prometheus client | present | runtime metric export | Apache-2.0 | Metrics must be registered in `governance/metrics.json` | No |

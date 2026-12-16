@@ -93,7 +93,8 @@ it("uses credentialed SSE, ignores replays and resumes deduplicated polling from
 it("sends supplements, pauses with in-flight counts and resumes against the latest directive", async () => {
   const { operations, keys } = await mount();
   expect(screen.getByRole("alert").textContent).toContain("80%");
-  expect(screen.getByRole("progressbar").getAttribute("value")).toBe("0.8");
+  expect(screen.getByRole("progressbar", { name: "已用及预留预算" }).getAttribute("value")).toBe("0.8");
+  expect(screen.getByRole("progressbar", { name: "研究进度" })).not.toHaveAttribute("value");
   const input = screen.getByRole("textbox", { name: "补充要求" });
   const instruction = "先别看海外业务，查国内库存";
   fireEvent.change(input, { target: { value: " " + instruction + " " } });

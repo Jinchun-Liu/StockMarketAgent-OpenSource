@@ -14,7 +14,7 @@ import {
   type Schema,
   type Session,
 } from "./shared";
-import { depthLabels, sourceLabels } from "./ComposerModel";
+import { depthLabels, isWebScope, sourceLabels } from "./ComposerModel";
 import { subscribe } from "./events";
 import { watchAccess, watchVisibility } from "./access";
 import { Reader } from "./Reader";
@@ -24,6 +24,11 @@ type Operation = Schema["SessionOperationRequestV3"];
 type Report = Schema["ReportVersionV3"];
 type Subject = Schema["ResearchSubjectRefV3"];
 const terminal = (s: Session) => ["failed", "cancelled", "succeeded"].includes(s.execution_status);
+const eventLabels: Record<Schema["RunEventV3"]["kind"], string> = {
+  queued: "排队", status_changed: "状态", directive_changed: "补充指令", tool_started: "启动工具",
+  tool_completed: "工具完成", tool_failed: "工具异常", finding_verified: "核验", budget_warning: "预算提醒",
+  report_published: "发布报告", completed: "完成", failed: "失败", cancelled: "取消",
+};
 
 function Scope({
   session,
@@ -126,6 +131,8 @@ function Elapsed({ from, to }: { from: string; to?: string | undefined }) {
 }
 
 type WorkspaceProps = {
+  renderReport?: (report: Report, reader: React.ReactNode, session: Session) => React.ReactNode;
+  dashboardWide?: boolean;
   id: string;
   onOpen: (id: string, version?: number) => void;
   trackingLimit?: string;
@@ -166,6 +173,8 @@ export function Workspace(props: WorkspaceProps) {
 
 function AuthorizedWorkspace({
   id,
+  renderReport,
+  dashboardWide,
   onOpen,
   trackingLimit,
   frozenVersion,
@@ -312,7 +321,7 @@ function AuthorizedWorkspace({
       </div>
     );
   const { request, budget, execution_status: status, partial_findings: findings } = session;
-  const reader = report.data && (
+  const reportBody = report.data && (
     <>
       <Reader
         key={id + "/" + report.data.version}
@@ -337,7 +346,8 @@ function AuthorizedWorkspace({
       )}
     </>
   );
-  if (historical)
+  const reader = report.data && renderReport ? renderReport(report.data, reportBody, session) : reportBody;
+  if (historical || (dashboardWide && reader && stopped))
     return (
       <section className="wb-page" aria-label="研究结果">
         {reader ?? <Pending resource={report} />}
@@ -369,12 +379,13 @@ function AuthorizedWorkspace({
             {[
               request.subjects?.map((x) => x.display_name).join("、"),
               depthLabels[request.depth],
-              sourceLabels[request.source_policy],
+              isWebScope(request) ? "官方财报 + 联网资讯" : sourceLabels[request.source_policy],
             ]
               .filter(Boolean)
               .join(" · ")}
             <br />
-            截点 {stamp(report.data?.as_of ?? session.as_of)}（北京时间）
+            {!request.as_of && !stopped && !report.data && !session.parent_session_id && session.model_mode === "live_astra"
+              ? "正在同步，截点待确认" : <>截点 {stamp(report.data?.as_of ?? session.as_of)}（北京时间）</>}
           </small>
           {session.parent_session_id && session.parent_report_version && (
             <button onClick={() => onOpen(session.parent_session_id!, session.parent_report_version!)}>
@@ -383,6 +394,7 @@ function AuthorizedWorkspace({
           )}
           <div role="status">
             {stopped ? execution[status] : (latest?.summary ?? execution[status])}
+            {!stopped && status !== "paused" && <progress aria-label="研究进度" aria-valuetext={latest?.summary ?? execution[status]} />}
             {status === "paused" && <p>在途工具 {session.in_flight_count} 项</p>}
           </div>
           <small>
@@ -433,11 +445,11 @@ function AuthorizedWorkspace({
             </button>
           )}
           {status !== "cancelled" && <button onClick={() => setFork(true)}>更改对象或截点</button>}
-          <details>
+          <details open={!stopped}>
             <summary>研究记录（{events.length}）</summary>
             {events.map((event) => (
               <p key={event.seq}>
-                <small>{stamp(event.occurred_at)}</small>
+                <small>{eventLabels[event.kind]} · {stamp(event.occurred_at)}</small>
                 <br />
                 {event.summary}
               </p>

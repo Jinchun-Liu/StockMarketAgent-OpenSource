@@ -12,13 +12,14 @@ export type EvidenceTarget = {
 
 export const cutoff = stamp;
 
-function EvidenceBody({ base, id, target, inspect }: {
+function EvidenceBody({ base, id, version, target, inspect }: {
   base: string;
+  version: number;
   id: string;
   target: EvidenceTarget;
   inspect: (id: string) => void;
 }) {
-  const resource = useResource<Schema["EvidenceDrilldownV3"]>(`${base}/evidence/${encodeURIComponent(id)}`, true);
+  const resource = useResource<Schema["EvidenceDrilldownV3"]>(`${base}/evidence/${encodeURIComponent(id)}?version=${version}`, true);
   const item = resource.data;
   if (!item) return <Pending resource={resource} />;
   const formula = target.calculation;
@@ -44,8 +45,9 @@ function EvidenceBody({ base, id, target, inspect }: {
   </>;
 }
 
-export function EvidenceDrawer({ base, target, onClose }: {
+export function EvidenceDrawer({ base, version, target, onClose }: {
   base: string;
+  version: number;
   target: EvidenceTarget;
   onClose: () => void;
 }) {
@@ -82,7 +84,7 @@ export function EvidenceDrawer({ base, target, onClose }: {
       {Array.from(new Set([...target.ids, ...(id ? [id] : [])])).map((entry) =>
         <button key={entry} aria-pressed={entry === id} onClick={() => inspect(entry)}>{entry}</button>)}
     </div>
-    {id ? <EvidenceBody key={id} base={base} id={id} target={target} inspect={inspect} />
+    {id ? <EvidenceBody key={id} base={base} version={version} id={id} target={target} inspect={inspect} />
       : target.calculation ? <Formula trace={target.calculation} onInspect={inspect} />
       : <p>这项内容没有可核查的出处。</p>}
   </dialog>;

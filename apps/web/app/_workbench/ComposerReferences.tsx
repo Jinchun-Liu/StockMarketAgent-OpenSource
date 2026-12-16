@@ -14,6 +14,9 @@ export function lookupTerms(text: string, explicit = false) {
   if (explicit && /^[\p{Script=Han}a-zA-Z0-9:.-]{1,24}$/u.test(text.trim())) add(text.trim());
   for (const token of text.match(/(?<![\da-z])(?:(?:XSHE|XSHG|XBSE):)?\d{6}(?![\da-z])|远川(?:制造)?|汉江(?:机电)?|东海(?:重工)?|岚山(?:精工)?|锦岳(?:设备)?|星桥(?:工业)?/gi) ?? []) add(token);
   for (const match of text.matchAll(/(?:^|[\s，、])@([\p{Script=Han}a-zA-Z0-9:.-]{1,24})(?=$|[\s，、。？])/gu)) add(match[1]!);
+  // Only pass public directory tokens to the resolver, never the entire research question.
+  const normalized = text.normalize("NFKC");
+  for (const token of normalized.match(/(?<![\da-z])(?:(?:XNAS|XNYS):)?(?:NVDA|AMD|INTC|AAPL|MSFT|GOOGL?|AMZN|META|TSLA|AVGO|ORCL|TSM|NVIDIA|Advanced Micro Devices|Intel|Apple|Microsoft|Alphabet|Google|Amazon|Facebook|Tesla|Broadcom|Oracle|Taiwan Semiconductor)(?![\da-z])|英伟达|辉达|超威半导体|英特尔|苹果|微软|谷歌|亚马逊|脸书|特斯拉|博通|甲骨文|台积电/gi) ?? []) add(token);
   const prefix = text.trim().match(/^(?:比较|分析|研究|请问|查看)?([\p{Script=Han}]{2,5}?(?:银行|科技|集团|股份|行业|证券|能源|汽车|医药|电子|电力|材料|制造|控股))/u);
   if (prefix) add(prefix[1]!);
   for (const token of text.match(/(?:今年|去年)(?:前三季度|全年)?|上季度|本季度|百万元|亿元|万元/g) ?? []) add(token);

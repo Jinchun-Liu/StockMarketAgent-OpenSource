@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Reader } from "./Reader";
+import { FinanceContext } from "./FinanceContext";
 import { waterfall } from "./Charts.fixture";
 import type { Schema } from "./shared";
 
@@ -59,6 +60,24 @@ function mount(current = report, parent?: { sessionId: string; version: number }
 const result = (data: unknown) => Response.json({ data });
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
+it.each([["official_filing", "SEC 10-Q"], ["governed_web", "Web"]] as const)(
+  "opens the selected %s citation in the published snapshot in both reading modes", (kind, label) => {
+    const openSource = vi.fn();
+    const source = {
+      schema_version: "3.1", kind, evidence_id: "E04", source_id: "source", title: "10-Q", locator: "Item 2",
+      url: null, disclosed_at: as_of, known_at: as_of, retrieved_at: as_of,
+    } as const;
+    render(<FinanceContext.Provider value={{ sources: [source], openSource }}>
+      <Reader report={report} onOpen={vi.fn()} onTrack={vi.fn()} />
+    </FinanceContext.Provider>);
+    click("核查引用 " + label + " · E04");
+    click("专业");
+    click("核查引用 " + label + " · E04");
+    expect(openSource).toHaveBeenCalledTimes(2);
+    expect(openSource).toHaveBeenCalledWith("E04");
+  },
+);
+
 it("distinguishes zero scores from required missing dimensions and keeps citations in both styles", () => {
   mount();
   expect(screen.getByText("0.0")).toBeTruthy();
@@ -79,7 +98,7 @@ it.each([[/经营性应收项目.*-55/, "E04"], [/净变化.*-38/, "E06"]] as co
     fireEvent.click(anchor);
     const drawer = screen.getByRole("dialog", { name: "核查侧栏" });
     expect(await within(drawer).findByText("经营性应收项目的减少")).toBeTruthy();
-    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v3/research-sessions/session/evidence/" + id);
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v3/research-sessions/session/evidence/" + id + "?version=2");
     expect(within(drawer).getByText(/72 → 78/)).toBeTruthy();
     expect(within(drawer).getByText("本期")).toBeTruthy();
     expect(drawer.querySelector("mark")?.textContent).toBe("-55");

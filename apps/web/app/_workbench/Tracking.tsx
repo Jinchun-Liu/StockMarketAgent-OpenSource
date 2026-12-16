@@ -1,6 +1,7 @@
 import { randomId } from "@/lib/random-id";
 import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, Dialog, message, Pending, stamp, useResource, type Schema, type Session, type SyntheticReplay } from "./shared";
+import { Calibration } from "./Calibration";
 import { CalibrationChart } from "./Charts";
 
 type Report = Schema["ReportVersionV3"];
@@ -9,6 +10,7 @@ type Card = Schema["HypothesisCardV3"];
 type Review = Schema["HypothesisReviewRecordV3"];
 type Trigger = Schema["HypothesisReviewTriggerRequestV3"];
 type Selection = { title: string; ref: Schema["SelectionRefV3"] | undefined };
+
 const views = { pending: "待核验", needs_supplement: "需要补充", verified: "已核验", stopped: "已停止" };
 const rulings = {
   satisfied: "满足",
@@ -279,8 +281,10 @@ function Judgment({ card, onChange }: { card: Card; onChange: (status: Card["sta
       } else {
         await api<Review>(path + "/reviews", "POST", body, undefined, replay);
         // Replaying a disclosure can return an old review without changing the card.
-        const updated = await api<Card>(path);
-        onChange(updated.status);
+        // The review is committed. If the status lookup fails, refresh the current
+        // list and calibration without inviting the user to submit the review twice.
+        const updated = await api<Card>(path).catch(() => undefined);
+        onChange(updated?.status ?? card.status);
       }
     } catch (e) {
       if (replay && e instanceof ApiError && e.status === 403) {
@@ -359,6 +363,7 @@ function Judgment({ card, onChange }: { card: Card; onChange: (status: Card["sta
   );
 }
 export function Tracking() {
+  const [calibrationRevision, setCalibrationRevision] = useState(0);
   const [view, setView] = useState<Card["status"]>("pending");
   const [cursor, setCursor] = useState("");
   const resource = useResource<Schema["HypothesisPageV3"]>(
@@ -390,6 +395,7 @@ export function Tracking() {
               key={card.hypothesis_id}
               card={card}
               onChange={(status) => {
+                setCalibrationRevision(revision => revision + 1);
                 if (status !== view) switchView(status);
                 resource.reload();
               }}
@@ -399,14 +405,18 @@ export function Tracking() {
             {cursor && <button onClick={() => setCursor("")}>首页</button>}
             {data.next_cursor && <button onClick={() => setCursor(data.next_cursor!)}>下一页</button>}
           </div>
-          <h2>概率校准</h2>
+        </>
+      )}
+      {data && <h2>概率校准</h2>}
+      <Calibration view={view} revision={calibrationRevision} ready={!!data}>
+        {data && <>
           <small>
             {views[view]} · 当前页共 {data.items.length} 项判断，以下校准图仅统计本页。
             当前状态全部页面的 Brier 误差均值为 {data.grouped_brier_error ?? "未评分"}。
           </small>
           <CalibrationChart items={data.items} />
-        </>
-      )}
+        </>}
+      </Calibration>
     </section>
   );
 }

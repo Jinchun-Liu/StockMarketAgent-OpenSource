@@ -331,6 +331,10 @@ it("queries each status independently and discards the previous view's cursor", 
   const requests = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (path: string) => {
     const params = new URL(path, "https://test.invalid").searchParams;
+    if (params.has("cohort")) {
+      expect(params.has("cursor") || params.has("limit")).toBe(false);
+      return reply({ items: [] });
+    }
     requests(params.get("view"), params.get("cursor"));
     return reply({ items: [], next_cursor: params.get("cursor") ? null : "page+/2" });
   }));

@@ -8,8 +8,8 @@ import { AppShell } from "@/app/connected";
 
 export const metadata: Metadata = {
   title: {
-    default: "StockMarketAgent · 安静的 A 股研究仪器",
-    template: "%s · StockMarketAgent",
+    default: "财经Agent · 金融研究工作台",
+    template: "%s · 财经Agent",
   },
   description: "搜索一只 A 股，创建独立研究会话，并阅读证据约束的完整深度报告。",
 };

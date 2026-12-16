@@ -211,6 +211,41 @@ try {
     await check();
   }
   console.log("390 px · all six charts · 44×44 targets and equivalent tables OK");
+  // Exercise the actual lazy-loaded engines in the production bundle.
+  const finance = {schema_version:"3.1", session_id:"demo", version:1, as_of:date,
+    data_authenticity:"synthetic_demo", status:"ready", gaps:[], sources:[], stats:[],
+    columns:[], tables:[], has_more:false, next_cursor:null, market:null};
+  const series = {schema_version:"3.1", panel_id:"income", metric_id:"revenue", subject_ref:"demo",
+    role:"value", label:"合成营收", unit:"元", window:"fy", plot:"bar",
+    points:["0.00","25.30","47.80"].map((value,i)=>({schema_version:"3.0", value, label:"营收",
+      unit:"元", period:String(2023+i), chart_point_id:"revenue-"+i, evidence_ids:["E1"],
+      calculation_id:"calc-"+i, known_at:date, is_missing:false, is_corrected:false, incomparable_reason:null}))};
+  await page.route("**/analyses?**", route => {
+    const view = new URL(route.request().url()).searchParams.get("view");
+    const market = view === "market" ? {schema_version:"3.1",subject_ref:"demo",source_id:"synthetic-market",
+      timezone:"Asia/Shanghai",currency:"CNY",interval:"day",adjustment:"raw",adjustment_version:"1",
+      bars:[20,21,22].map(day=>({day:"2026-10-"+day,open:"10.00",high:"11.00",low:"9.00",close:"10.20",
+        volume:"1000",known_at:date,calculation_id:"bar-"+day,evidence_ids:["E1"],event_ids:[],incomplete:false}))} : null;
+    return route.fulfill({json:{data:{...finance,view,market,series:market ? [] : [series]}}});
+  });
+  for (const width of [390,1280]) {
+    await page.setViewportSize({width,height:880});
+    for (const label of ["财务分析","量价图表"]) {
+      if (width < 941) await page.getByRole("button",{name:"打开导航"}).click();
+      await page.getByRole("button",{name:label,exact:true}).click();
+      const market = label === "量价图表";
+      const plot = page.locator(".fa-snapshot figure[data-chart]").first();
+      await plot.locator(market ? "canvas" : "svg path").first().waitFor({state:"attached"});
+      if (market) await plot.getByRole("link",{name:/TradingView/}).waitFor();
+      await plot.locator("summary").click();
+      await plot.locator("table").first().waitFor();
+      await check();
+      await page.locator(".wb-account button").click();
+      await check();
+      await page.screenshot({path:".next/finance-" + width + "-" + (market ? "market" : "fy") + ".png"});
+      console.log(width,label,"· live engine / table / both themes OK");
+    }
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser?.close();

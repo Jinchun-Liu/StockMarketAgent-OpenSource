@@ -21,10 +21,10 @@ export function PageFrame({
     <>
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <header className="site-header">
-        <a className="brand" href="/" aria-label="StockMarketAgent 首页">
+        <a className="brand" href="/" aria-label="财经Agent 首页">
           <span className="brand-mark" aria-hidden="true">S</span>
           <span>
-            <strong>StockMarketAgent</strong>
+            <strong>财经Agent</strong>
             <small>A 股证据研究台</small>
           </span>
         </a>
@@ -40,7 +40,7 @@ export function PageFrame({
       </header>
       <main id="main-content" className="site-main">{children}</main>
       <footer className="site-footer">
-        <span>StockMarketAgent · 仅供研究</span>
+        <span>财经Agent · 仅供研究</span>
         <p>{disclaimer}</p>
       </footer>
     </>

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, Dialog, type Bootstrap, type Schema } from "./shared";
-import { defaultOptions, depthLabels, layoutLabels, localConflict, message, optionsFrom, sourceLabels, version,
+import { defaultOptions, depthLabels, isWebScope, layoutLabels, localConflict, message, optionsFrom, sourceLabels, version, webScope,
   type Method, type Options, type Request, type Template } from "./ComposerModel";
 import { ComposerScope, ComposerTemplates, estimate, methodChoice } from "./ComposerScope";
 import { ComposerReferences, directoryNotice, resolveInput, type Resolution } from "./ComposerReferences";
@@ -11,7 +11,7 @@ import { ComposerVoice } from "./ComposerVoice";
 import { clearDraft, clearPending, pendingKey, readDraft, requestHash, writeDraft, type Draft } from "./ComposerStorage";
 import "./Composer.css";
 
-type Props = { bootstrap: Bootstrap; initial?: Request | undefined; onOpen: (id: string) => void };
+type Props = { bootstrap: Bootstrap; initial?: Request | undefined; seed?: string | undefined; onOpen: (id: string) => void };
 type Panel = "scope" | "references" | "methods" | "templates" | null;
 type Conflict = { request: Request; result: Schema["ResearchPreflightResultV3"] };
 type Resolved = { query: string; at: string | null; result: Resolution };
@@ -26,12 +26,14 @@ function instrumentSubjects(result: Resolution, chosen: string[] | null) {
     .map(({ kind, ref, display_name }) => ({ ...version, kind, ref, display_name }));
 }
 
-export function Composer({ bootstrap, initial, onOpen }: Props) {
+export function Composer({ bootstrap, initial, seed, onOpen }: Props) {
   const actor = bootstrap.actor_id;
-  const [draft] = useState(() => initial ? undefined : readDraft(actor));
-  const [question, setQuestion] = useState(initial?.question ?? draft?.text ?? "");
+  const [draft] = useState(() => initial || seed ? undefined : readDraft(actor));
+  const [question, setQuestion] = useState(initial?.question ?? seed ?? draft?.text ?? "");
   const [pendingVoiceConfirmation, setPendingVoiceConfirmation] = useState(Boolean(draft?.voicePending));
   const directory = bootstrap.permissions.enabled_plugin_ids.includes("instrument-directory");
+  const canSearch = bootstrap.permissions.allow_governed_web && bootstrap.permissions.allow_external_model_export &&
+    bootstrap.permissions.enabled_plugin_ids.includes("governed-web") && bootstrap.mode === "live_astra";
   const [options, setOptions] = useState<Options>(() => initial ? optionsFrom(initial) : draft?.options ?? defaultOptions);
   const [at, setAt] = useState(initial?.as_of ?? draft?.as_of ?? null);
   const cutoff = toLocal(at);
@@ -63,7 +65,7 @@ export function Composer({ bootstrap, initial, onOpen }: Props) {
   const template = templates.find(item => item.template_id === templateId);
   const current = directory && resolved?.query === query && resolved.at === at ? resolved.result : undefined;
   const unavailable = !directory || Boolean(current?.disabled);
-  const codeOnly = /^(?:(?:XSHE|XSHG):)?\d{6}$/i.test(query);
+  const codeOnly = /^(?:(?:(?:XSHE|XSHG):)?\d{6}|(?:(?:XNAS|XNYS):)?(?:NVDA|AMD|INTC|AAPL|MSFT|GOOGL?|AMZN|META|TSLA|AVGO|ORCL|TSM))$/i.test(query);
 
   useEffect(() => {
     const input = textarea.current;
@@ -191,7 +193,7 @@ export function Composer({ bootstrap, initial, onOpen }: Props) {
       const candidates = result.candidates.filter(item => item.kind === "instrument");
       if (result.disabled && codeOnly && options.source_policy !== "attachments_only") throw new Error(directoryNotice);
       if (!result.disabled && !candidates.length && codeOnly) throw new Error("暂未识别证券代码，请核对或通过引用换选。");
-      if (!chosen && result.needs_confirmation && candidates.length > 1) {
+      if (!chosen && result.needs_confirmation && candidates.length) {
         throw new Error("请点选要研究的公司，最多可同时选择三家。");
       }
       const subjects = !result.disabled && savedSubjects?.length ? savedSubjects : instrumentSubjects(result, chosen);
@@ -200,7 +202,7 @@ export function Composer({ bootstrap, initial, onOpen }: Props) {
         ...options, question: preset && !query.includes(preset.default_question) ? query + " · " + preset.default_question : query,
         subjects,
         material_refs: materials.refs, budget_limit_units: cap || null, template_id: templateId,
-        execution_mode_preference: "auto", as_of: at,
+        execution_mode_preference: isWebScope(options) && canSearch ? "live_astra" : "auto", as_of: at,
       };
       const resultCheck = await api<Schema["ResearchPreflightResultV3"]>("/research-sessions/preflight", "POST", request);
       const confirmation = resultCheck.requires_confirmation ? resultCheck : localConflict(request);
@@ -248,13 +250,14 @@ export function Composer({ bootstrap, initial, onOpen }: Props) {
       {labels.length > 0 && <div className="row" aria-label="研究对象">
         {labels.length > 1 && <small>可多选，最多三家</small>}
         {labels.map(item => {
-          const selected = chosen?.includes(item.ref) ?? (labels.length === 1 || !current?.needs_confirmation);
+          const selected = chosen?.includes(item.ref) ?? !current?.needs_confirmation;
           return <button key={item.ref} aria-pressed={selected} onClick={() => {
             const previous = chosen ?? (labels.length === 1 || !current?.needs_confirmation ? labels.map(label => label.ref) : []);
             setSavedSubjects(undefined);
             setChosen(labels.length === 1 ? [item.ref] : selected ? previous.filter(id => id !== item.ref) : [...previous, item.ref]);
             setError("");
-          }}>{selected ? "✓ " : ""}{item.display_name} {item.ticker && "(" + item.ticker + ")"}</button>;
+          }}>{selected ? "✓ " : ""}{item.display_name} {item.ref.includes(":") ? item.ref : item.ticker}
+            {item.data_authenticity === "synthetic_demo" && " · 合成示例"}</button>;
         })}
       </div>}
       {(highlights.length > 0 || !!current?.hints.length) && <div className="row">
@@ -279,6 +282,25 @@ export function Composer({ bootstrap, initial, onOpen }: Props) {
         <button className="primary cq-send" disabled={busy || recording || !query} onClick={() => send()}>
           {busy ? "提交中…" : "发送"} <span aria-hidden="true">↑</span>
         </button>
+      </div>
+    </fieldset>
+    <fieldset className="cq-plan" disabled={busy}>
+      <div role="group" aria-label="来源范围" className="row">
+        <strong>来源</strong>
+        <button aria-pressed={isWebScope(options)} onClick={() => change(webScope)}>官方财报 + 联网资讯</button>
+        <button aria-pressed={options.source_policy === "official_disclosures_only"}
+          onClick={() => change({ source_policy: "official_disclosures_only", allowed_sources: [] })}>仅官方披露</button>
+        <button aria-pressed={hasAttachment}
+          onClick={() => change({ source_policy: "attachments_only", allowed_sources: [] })}>仅上传材料</button>
+      </div>
+      {isWebScope(options) && <small>{at ? "指定历史截点时，实时搜索可能停用。" :
+        canSearch ? "仅检索本次获准的 SEC 财报和公开资讯。" : <>联网检索需在线模式、网页插件和外发授权。<a href="#settings">查看权限</a></>}</small>}
+      <div role="group" aria-label="深度选择" className="row">
+        <strong>深度</strong>
+        {(["quick", "standard", "deep"] as const).map(depth =>
+          <button key={depth} aria-pressed={options.depth === depth} onClick={() => change({ depth })}>
+            {depthLabels[depth].slice(0, 2)}
+          </button>)}
       </div>
     </fieldset>
     <div className="row cq-meta">
