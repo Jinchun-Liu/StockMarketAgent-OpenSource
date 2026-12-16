@@ -40,13 +40,42 @@ async def _visible_chunks(
                jsonb_agg(c.chunk_id ORDER BY c.chunk_id) AS refs
         FROM v3_canonical_disclosure_chunks c JOIN v3_canonical_disclosures d USING(disclosure_id)
         WHERE d.source_id='sec-edgar' AND d.rights_ref=:rights AND d.disclosed_at<=:at
-        AND d.known_at<=:at AND c.location_json->>'subject_ref'=ANY(CAST(:subjects AS text[]))
+        AND d.known_at<=:at AND c.location_json->>'end'<=:day
+        AND c.location_json->>'subject_ref'=ANY(CAST(:subjects AS text[]))
         GROUP BY 1""",
         subjects=subjects,
         at=at,
+        day=at.date().isoformat(),
         rights=rights,
     )
     return {row["subject"]: row["refs"] for row in data}
+
+
+async def _uncovered(
+    db: AsyncConnection, subjects: list[str], at: datetime, rights: str
+) -> list[str]:
+    """An old canonical slice proves availability only through its last filing.
+
+    If the cutoff moves past that point, collect() can reuse the issuer's current
+    SEC submissions and facts cache, including rows missing from legacy slices.
+    """
+    if not subjects:
+        return []
+    data = await rows(
+        db,
+        """SELECT c.location_json->>'subject_ref' AS subject
+        FROM v3_canonical_disclosure_chunks c JOIN v3_canonical_disclosures d USING(disclosure_id)
+        WHERE d.source_id='sec-edgar' AND d.rights_ref=:rights AND d.parser_version=:parser
+        AND c.location_json->>'subject_ref'=ANY(CAST(:subjects AS text[]))
+        GROUP BY 1 HAVING max(d.disclosed_at)>=:at
+        AND min(greatest(d.disclosed_at,d.known_at))<=:at""",
+        subjects=subjects,
+        at=at,
+        rights=rights,
+        parser=PARSER,
+    )
+    covered = {row["subject"] for row in data}
+    return [s for s in subjects if s not in covered]
 
 
 async def start_finance(
@@ -79,10 +108,11 @@ async def start_finance(
     cached = (
         await _visible_chunks(db, subjects, at, policy.digest) if fixed and policy.enabled else {}
     )
-    missing = [s for s in subjects if s not in cached]
-    collecting = bool(
-        web or (policy.enabled and missing and os.getenv("SEC_EDGAR_USER_AGENT", "").strip())
+    can_collect = policy.enabled and bool(os.getenv("SEC_EDGAR_USER_AGENT", "").strip())
+    missing = (
+        await _uncovered(db, subjects, at, policy.digest) if fixed and can_collect else subjects
     )
+    collecting = web or bool(can_collect and missing)
     await write(
         db,
         """INSERT INTO v3_finance_runs(owner_actor_id,session_id,phase,requested_at,
@@ -234,8 +264,7 @@ async def freeze(
         if added:
             # Only append the newly confirmed peers. Keep the original evidence set immutable.
             async with engine.connect() as db:
-                cached = await _visible_chunks(db, added, cutoff, client.rights)
-            missing = [s for s in added if s not in cached]
+                missing = await _uncovered(db, added, cutoff, client.rights)
         if (
             missing
             and sec_allowed
@@ -249,18 +278,9 @@ async def freeze(
                         issuer = resolve_issuer(subject, cutoff, extra)
                         if issuer:
                             acquired = await client.collect(issuer)
-                            facts.extend(
-                                f
-                                for f in acquired
-                                if f.subject_ref == subject
-                                and (
-                                    not fixed
-                                    or (
-                                        max(f.known_at, f.disclosed_at or f.known_at) <= cutoff
-                                        and f.end <= cutoff.date()
-                                    )
-                                )
-                            )
+                            # Store the complete authorized response. Only the session's
+                            # frozen references are restricted to its historical cutoff.
+                            facts.extend(f for f in acquired if f.subject_ref == subject)
             except (ValueError, KeyError, TypeError, httpx.HTTPError, TimeoutError):
                 # Keep completed issuers. Missing subjects get explicit gaps below.
                 pass

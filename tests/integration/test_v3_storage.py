@@ -975,6 +975,16 @@ async def test_historical_backfill_and_fork_replay(repo, monkeypatch):
     collect.assert_awaited_once()
     search.assert_not_awaited()
 
+    # The first fetch already contained the November filing, even though the parent cannot see it.
+    monkeypatch.delenv("SEC_EDGAR_USER_AGENT")
+    later = operation(sid, 1, "fork_scope")
+    later.payload.body.as_of = datetime(2026, 11, 15, tzinfo=UTC)
+    await repo.operate_session(later)
+    _, advanced, _, _ = await freeze(repo.engine, await claim(repo), search)
+    assert {f.evidence_id for f in advanced} == {f.evidence_id for f in facts}
+    assert (await freeze(repo.engine, lease, search))[1] == data
+    search.assert_not_awaited()
+
 
 async def test_warehouse_daily_pit_display_and_calendar(repo):
     import json
@@ -1000,13 +1010,19 @@ async def test_warehouse_daily_pit_display_and_calendar(repo):
             effective_at timestamptz,available_at timestamptz,revision_known_at timestamptz,
             revision_id uuid,payload jsonb)""")
         assert (await daily(db, lease, CUTOFF))[2] == "source_unavailable"
-        for i, rights in enumerate(("0" * 64, FREE_SOURCE_RIGHTS_HASH, FREE_SOURCE_RIGHTS_HASH)):
-            known = closed + timedelta(minutes=i + 1) if i < 2 else CUTOFF + timedelta(days=1)
-            revision = uuid4()
+        for i in range(5):
+            rights = "0" * 64 if i == 0 else FREE_SOURCE_RIGHTS_HASH
+            # Different close timestamps on the same Shanghai day. The later correction
+            # wins, then the larger revision ID breaks ties independently of row order.
+            effective = closed - timedelta(seconds=i)
+            known = (
+                closed + timedelta(minutes=min(i + 1, 3)) if i < 4 else CUTOFF + timedelta(days=1)
+            )
+            revision = UUID(int=i + 1)
             payload = dict(
                 kind="bar",
                 instrument=instrument,
-                effective_at=closed,
+                effective_at=effective,
                 available_at=closed,
                 first_seen_at=closed,
                 revision_known_at=known,
@@ -1018,7 +1034,7 @@ async def test_warehouse_daily_pit_display_and_calendar(repo):
                     instrument=instrument,
                     interval="1d",
                     opened_at=closed - timedelta(hours=5),
-                    closed_at=closed,
+                    closed_at=effective,
                     received_at=closed,
                     open_price="11",
                     high_price="15",
@@ -1036,7 +1052,7 @@ async def test_warehouse_daily_pit_display_and_calendar(repo):
                 db,
                 """INSERT INTO market_data_revisions VALUES('XSHG:603986','bar',:at,
                 :at,:known,:id,CAST(:j AS jsonb))""",
-                at=closed,
+                at=effective,
                 known=known,
                 id=revision,
                 j=json.dumps(payload, default=str),
@@ -1044,12 +1060,58 @@ async def test_warehouse_daily_pit_display_and_calendar(repo):
             if not i:
                 assert (await daily(db, lease, CUTOFF))[2] == "market_display_not_granted"
         template, calendar, _ = await daily(db, lease, CUTOFF)
-        assert template and closed.date() in calendar and template.bars[0].close == 11
+        assert template and closed.date() in calendar
+        assert [b.close for b in template.bars] == [13]
+        assert template.bars[0].evidence_ids == ["bar:" + UUID(int=4).hex]
     result = await run_research(body, req.principal.permissions, session_id=sid)
     await repo.publish(lease, result.report, list(result.evidence.values()))
     query = AnalysisQueryV3(
         schema_version="3.1", session_id=sid, version=1, view=AnalysisViewV3.MARKET
     )
     market = await Workbench(repo.engine).analyses(call(query))
-    assert market.market.source_id == source and market.market.bars[0].close == 11
+    assert market.market.source_id == source and market.market.bars[0].close == 13
     assert market.sources[0].kind == "market_data"
+
+
+async def test_round2_partial_canonical_cache_does_not_hide_new_filings(repo, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from stock_assistant.platform.db.v3_acquisition import _store, freeze
+    from stock_assistant.platform.sources.sec_edgar import (
+        SecEdgar,
+        SecPolicy,
+        parse_companyfacts,
+        resolve_issuer,
+    )
+
+    issuer = resolve_issuer("NVDA", CUTOFF)
+    docs = {}
+    entries = []
+    for year in (2024, 2025):
+        acc = f"0001045810-{year % 100}-000001"
+        docs[acc] = dict(
+            form="10-K",
+            filingDate=f"{year}-02-01",
+            acceptanceDateTime=f"{year}-02-01T16:00:00Z",
+            primaryDocument="a.htm",
+        )
+        entries.append(
+            dict(
+                form="10-K", start=f"{year - 1}-01-01", end=f"{year - 1}-12-31", val=year, accn=acc
+            )
+        )
+    payload = {"cik": issuer.cik, "facts": {"us-gaap": {"Revenues": {"units": {"USD": entries}}}}}
+    facts = parse_companyfacts(issuer, docs, payload, CUTOFF)
+    async with repo.engine.begin() as db:
+        await _store(db, facts[:1], SecPolicy().digest)
+    monkeypatch.setenv("SEC_EDGAR_USER_AGENT", "fixture")
+    collect = AsyncMock(return_value=facts)
+    monkeypatch.setattr(SecEdgar, "collect", collect)
+    body = question()
+    body.as_of = datetime(2025, 10, 1, tzinfo=UTC)
+    body.subjects[0].ref = issuer.ref
+    await repo.enqueue(call(body))
+    lease, visible, gaps, _ = await freeze(repo.engine, await claim(repo))
+    assert not gaps and lease.session.as_of == body.as_of
+    assert sorted(f.value for f in visible) == [2024, 2025]
+    collect.assert_awaited_once_with(issuer)

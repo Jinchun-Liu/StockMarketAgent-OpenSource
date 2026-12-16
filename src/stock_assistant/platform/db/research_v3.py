@@ -378,7 +378,9 @@ class PostgresResearchV3(BudgetRepository, AssetRepository):
                     )
                 require(effective, "instrument-directory")
                 require(effective, "filings-disclosures")
-                resolved = resolve_scope(request.payload.body.question, row["as_of"])
+                resolved = resolve_scope(
+                    request.payload.body.question, row["as_of"], for_follow_up=True
+                )
                 if (
                     original.source_policy == "attachments_only"
                     or resolved.needs_confirmation

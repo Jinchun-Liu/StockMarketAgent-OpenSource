@@ -956,7 +956,9 @@ async def test_csv_lab_trace_and_official_events(browser, monkeypatch):
     )
     collect = AsyncMock(return_value=peer_facts)
     monkeypatch.setattr(SecEdgar, "collect", collect)
-    follow = V | dict(mode="continue_investigation", question="加入 AMD 对比", report_version=1)
+    follow = V | dict(
+        mode="continue_investigation", question="对比英伟达和AMD的毛利率", report_version=1
+    )
     endpoint = f"research-sessions/{sid}/questions"
     await api(endpoint, follow)
     await api(endpoint, follow | {"confirmed_budget_units": "0"})
@@ -966,3 +968,57 @@ async def test_csv_lab_trace_and_official_events(browser, monkeypatch):
     assert revised["as_of"] == overview["as_of"]
     assert {s["subject_ref"] for s in revised["series"]} == {"XNAS:AMD", "XNAS:NVDA"}
     assert await api(path + "overview") == overview
+
+
+async def test_round2_multi_peer_confirmation_is_scoped_to_follow_up(browser, monkeypatch):
+    monkeypatch.delenv("SEC_EDGAR_USER_AGENT", raising=False)
+    api = browser.api
+    q = "对比英伟达和AMD的毛利率"
+    assert (await api("instruments/resolve?q=" + q))["needs_confirmation"]
+    await api("research-sessions", V | dict(question=q), expected=409)
+    sid = (
+        await api(
+            "research-sessions",
+            V | dict(question="英伟达毛利率", execution_mode_preference="offline_deterministic"),
+        )
+    )["session_id"]
+    await browser.work()
+    endpoint = f"research-sessions/{sid}/questions"
+    body = V | dict(mode="continue_investigation", report_version=1, question=q)
+    await api(endpoint, body | dict(question="NVID"), expected=409)
+    await api(endpoint, body | dict(question="加入 AMD、INTC 和 AAPL"), expected=422)
+    first = await api(endpoint, body)
+    assert first["accepted"] is None and "XNAS:AMD" in first["additional_scope"][1]
+    body["question"] = "在利率背景下加入 AMD 和 INTC 对比"
+    preview = await api(endpoint, body)
+    assert preview["accepted"] is None and "XNAS:INTC" in preview["additional_scope"][1]
+    accepted = await api(endpoint, body | dict(confirmed_budget_units="0"))
+    assert accepted["accepted"]["session_id"] == sid
+    session = await api(f"research-sessions/{sid}")
+    assert {s["ref"] for s in session["request"]["subjects"]} == {
+        "XNAS:NVDA",
+        "XNAS:AMD",
+        "XNAS:INTC",
+    }
+
+
+async def test_round2_xshg_directory_and_automatic_session(browser):
+    api = browser.api
+    for alias in ("603986", "603986.SH", "XSHG:603986", "兆易创新"):
+        result = await api("instruments/resolve?q=" + alias + "&as_of=2016-08-18T00:00:00Z")
+        (item,) = result["candidates"]
+        assert item["ref"] == item["ticker"] == "XSHG:603986"
+        assert item["display_name"] == "兆易创新" and item["kind"] == "instrument"
+        assert (
+            item["data_authenticity"] == "dev_only_unverified" and not result["needs_confirmation"]
+        )
+    for query in ("603986&as_of=2016-08-17T23:59:59Z", "1603986", "6039860", "603986.SZ"):
+        assert not (await api("instruments/resolve?q=" + query))["candidates"]
+    sid = (
+        await api(
+            "research-sessions",
+            V | dict(question="查看兆易创新的日线", source_policy="authorized_all"),
+        )
+    )["session_id"]
+    session = await api(f"research-sessions/{sid}")
+    assert session["request"]["subjects"][0]["ref"] == "XSHG:603986"

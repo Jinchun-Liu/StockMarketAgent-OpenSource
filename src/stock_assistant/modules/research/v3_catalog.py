@@ -326,7 +326,9 @@ SEEDS = tuple(
 )
 
 
-def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResolutionResultV3:
+def resolve(
+    query: ResolveQueryV3, extra: tuple[Issuer, ...] = (), *, for_follow_up: bool = False
+) -> InputResolutionResultV3:
     # Fixture identities are public metadata. Never expose financial cells during resolution.
     candidates: dict[str, InstrumentResolveCandidateV3] = {}
     normalized = query.q.casefold()
@@ -364,6 +366,21 @@ def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResol
             )
     original = unicodedata.normalize("NFKC", query.q).strip()
     phrase = original.casefold()
+    domestic = re.search(
+        r"兆易创新|(?<![a-z0-9_:.])(?:XSHG:603986|603986(?:\.SH)?)(?![a-z0-9_.])",
+        original,
+        re.I,
+    )
+    if domestic and query.as_of >= datetime(2016, 8, 18, tzinfo=UTC):
+        candidates["XSHG:603986"] = InstrumentResolveCandidateV3(
+            schema_version="3.0",
+            ref="XSHG:603986",
+            ticker="XSHG:603986",
+            display_name="兆易创新",
+            kind="instrument",
+            matched_alias=domestic.group(),
+            data_authenticity="dev_only_unverified",
+        )
     incidental: dict[str, InstrumentResolveCandidateV3] = {}
     fuzzy = False
     for issuer in (*SEEDS, *extra):
@@ -377,7 +394,15 @@ def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResol
             (
                 a
                 for a in sorted(issuer.aliases, key=len, reverse=True)
-                if a.casefold() != code.casefold() and a.casefold() in phrase
+                if a.casefold() != code.casefold()
+                and a.casefold() in phrase
+                and (
+                    not for_follow_up
+                    or not a.isascii()
+                    or re.search(
+                        r"(?<![a-z0-9])" + re.escape(a.casefold()) + r"(?![a-z0-9])", phrase
+                    )
+                )
             ),
             None,
         )
@@ -413,6 +438,15 @@ def resolve(query: ResolveQueryV3, extra: tuple[Issuer, ...] = ()) -> InputResol
     if not any(c.kind == "instrument" for c in candidates.values()):
         candidates.update(incidental)
     hints = _hints(query)
+    if for_follow_up:
+        # The continuation already has a scope and a separate budget confirmation.
+        return InputResolutionResultV3(
+            schema_version="3.0",
+            as_of=query.as_of,
+            hints=hints,
+            candidates=[c for c in candidates.values() if c.kind == "instrument"],
+            needs_confirmation=fuzzy,
+        )
     return InputResolutionResultV3(
         schema_version="3.0",
         as_of=query.as_of,

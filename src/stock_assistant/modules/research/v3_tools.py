@@ -39,10 +39,18 @@ def _aliases(doc: SyntheticDisclosureV3) -> tuple[str, ...]:
     )
 
 
-def resolve_scope(q: str, as_of: datetime) -> v.InputResolutionResultV3:
-    result = v3_catalog.resolve(v.ResolveQueryV3(schema_version="3.0", q=q, as_of=as_of))
-    if any(c.ref.startswith(("XNAS:", "XNYS:")) for c in result.candidates):
-        return v3_catalog.without_background(result)
+def resolve_scope(
+    q: str,
+    as_of: datetime,
+    *,
+    for_follow_up: bool = False,
+    extra: tuple[v3_catalog.Issuer, ...] = (),
+) -> v.InputResolutionResultV3:
+    result = v3_catalog.resolve(
+        v.ResolveQueryV3(schema_version="3.0", q=q, as_of=as_of), extra, for_follow_up=for_follow_up
+    )
+    if any(c.data_authenticity == "dev_only_unverified" for c in result.candidates):
+        return result
     return resolve_input(q, as_of)
 
 

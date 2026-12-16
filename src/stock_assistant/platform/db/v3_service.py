@@ -22,7 +22,7 @@ from stock_assistant.modules.research.v3_harness_methods import canonical
 from stock_assistant.modules.research.v3_harness_runtime import PLUGINS
 from stock_assistant.modules.research.v3_pdf import evidence_appendix, render_pdf
 from stock_assistant.modules.research.v3_questions import match_report, selection_action
-from stock_assistant.modules.research.v3_tools import resolve_input, resolve_scope
+from stock_assistant.modules.research.v3_tools import resolve_scope
 from stock_assistant.platform.db.v3_access import (
     change_permissions,
     current,
@@ -54,7 +54,7 @@ def call[T: v.V3Contract](request: v.ResearchCallV3[Any], payload: T) -> v.Resea
 
 
 def subjects(question: str, body: v.ResearchRequestCreateV3) -> list[v.ResearchSubjectRefV3]:
-    result = resolve_scope(question, body.as_of or utc_now())
+    result = resolve_scope(question, body.as_of or utc_now(), for_follow_up=True)
     if result.needs_confirmation and result.candidates:
         raise ApplicationError(ErrorCode.CONFLICT, "CONFIRM_SUBJECTS")
     return [
@@ -212,10 +212,7 @@ class Workbench(History, Inputs, Finance):
         from stock_assistant.platform.sources.sec_edgar import SecEdgar
 
         extra = await SecEdgar(self.engine).directory(request.payload.as_of)
-        result = v3_catalog.resolve(request.payload, extra)
-        if any(c.ref.startswith(("XNAS:", "XNYS:")) for c in result.candidates):
-            return result
-        return resolve_input(request.payload.q, request.payload.as_of)
+        return resolve_scope(request.payload.q, request.payload.as_of, extra=extra)
 
     async def methods(self, request: v.ResearchCallV3[v.V3Contract]) -> v.MethodCatalogV3:
         return v3_catalog.methods()
@@ -419,12 +416,14 @@ class Workbench(History, Inputs, Finance):
                 raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "SOURCE_EXPANSION_REQUIRES_FORK")
         update.question = p.question
         additions = (
-            subjects(p.question, update)
+            subjects(p.question, update.model_copy(update={"as_of": session.as_of}))
             if update.source_policy != "attachments_only"
             and "instrument-directory" in grants.enabled_plugin_ids
             else []
         )
-        combined = {s.ref: s for s in update.subjects + additions}
+        combined = {s.ref: s for s in update.subjects}
+        for addition in additions:
+            combined.setdefault(addition.ref, addition)
         if len(combined) > 3:
             raise ApplicationError(ErrorCode.UNPROCESSABLE, "TOO_MANY_COMPANIES")
         update.subjects = list(combined.values())

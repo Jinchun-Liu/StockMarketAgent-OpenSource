@@ -46,23 +46,30 @@ async def daily(
         limit=10000,
     )
     repo = PostgresMarketDataRepository(db)
-    revisions: list[MarketBarRevision] = []
+    by_day: dict[date, MarketBarRevision] = {}
     while True:
         page = await repo.query_revisions(query)
-        revisions.extend(
-            r
-            for r in page.items
-            if isinstance(r, MarketBarRevision)
-            and r.bar.interval == "1d"
-            and not r.bar.adjusted
-            and max(r.effective_at, r.available_at, r.revision_known_at) <= at
-        )
+        for rev in page.items:
+            if (
+                not isinstance(rev, MarketBarRevision)
+                or rev.bar.interval != "1d"
+                or rev.bar.adjusted
+                or max(rev.effective_at, rev.available_at, rev.revision_known_at) > at
+            ):
+                continue
+            day = rev.bar.closed_at.astimezone(CHINA_TZ).date()
+            previous = by_day.get(day)
+            if previous is None or (rev.revision_known_at, str(rev.revision_id)) > (
+                previous.revision_known_at,
+                str(previous.revision_id),
+            ):
+                by_day[day] = rev
         if not page.next_cursor:
             break
         query.cursor = page.next_cursor
-    if not revisions:
+    if not by_day:
         return absent
-    revisions.sort(key=lambda r: r.effective_at)
+    revisions = [by_day[day] for day in sorted(by_day)]
     last = revisions[-1]
     spec = FREE_SOURCE_BY_ID.get(last.source_id)
     if (
@@ -127,7 +134,7 @@ async def daily(
     except (ImportError, ValueError):
         return None, None, "calendar_unavailable"
     sessions = {d.trading_date for d in calendar.days if d.status != TradingDayStatus.CLOSED}
-    if not all(b.day in sessions for b in bars) or len({b.day for b in bars}) != len(bars):
+    if not all(b.day in sessions for b in bars):
         return None, None, "calendar_mismatch"
     return (
         f.MarketSeriesV3(

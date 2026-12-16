@@ -255,3 +255,23 @@ def test_event_limit_is_applied_before_daily_and_weekly_validation():
             events=events,
         )
         assert len(candles[0].event_ids) == 16
+
+
+@pytest.mark.parametrize(
+    ("phrase", "refs", "confirm"),
+    [
+        ("宏观经济下对比英伟达和 AMD", ["XNAS:NVDA", "XNAS:AMD"], False),
+        ("NVID", ["XNAS:NVDA"], True),
+        (
+            "对比 603986.SH 与 AMD 的 artificial intelligence 业务",
+            ["XSHG:603986", "XNAS:AMD"],
+            False,
+        ),
+    ],
+)
+def test_round2_continuation_only_uses_instrument_matches(phrase, refs, confirm):
+    from stock_assistant.modules.research.v3_tools import resolve_scope
+
+    result = resolve_scope(phrase, AT, for_follow_up=True)
+    assert [item.ref for item in result.candidates] == refs
+    assert result.needs_confirmation is confirm
