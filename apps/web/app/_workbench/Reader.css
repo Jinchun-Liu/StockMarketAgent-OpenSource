@@ -1,24 +1,27 @@
 .wb .rr-reader {
-  width: min(100%, 760px);
+  --paper: #fff;
+  --surface: #f8fafc;
+  --line: #e2e8f0;
+  width: min(100%, 1080px);
   margin-inline: auto;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.75;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   color: var(--ink);
-  background: var(--paper);
   container-type: inline-size;
 }
 
 .wb .rr-reader h1 {
   font-size: 30px;
   line-height: 1.4;
-  letter-spacing: -.015em;
+  letter-spacing: -.02em;
   margin: 18px 0 14px;
   text-wrap: balance;
 }
 .wb .rr-reader h2 {
-  font-size: 23px;
+  font-size: 22px;
+  letter-spacing: -.02em;
   line-height: 1.45;
   margin: 34px 0 14px;
   scroll-margin-block-start: 12px;
@@ -31,12 +34,62 @@
 .wb .rr-meta span:first-child { padding-inline-start: 0; border: none; }
 .wb .rr-meta span:last-child { color: var(--ink); font-weight: 600; }
 .wb .rr-reader .rr-controls { margin: 18px 0; }
-.wb .rr-reader .rr-controls h2 { margin: 0 auto 0 0; }
-.wb .rr-reader .rr-gap {
-  border-inline-start: 3px solid var(--blue);
-  padding-inline-start: 14px;
-  margin-block: 20px;
+.wb[data-theme="dark"] .rr-reader {
+  --paper: #0f141b;
+  --surface: #151c25;
+  --line: #243040;
 }
+.wb .rr-reader > :is(header, .rr-reader-column, section[aria-label="追问"]) {
+  width: min(960px, 100%);
+  margin-inline: auto;
+}
+.wb .rr-reader .rr-controls button { padding: 6px 10px; font-size: 13px; }
+.wb .rr-style {
+  display: flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin-inline-end: auto;
+}
+.wb .rr-style button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.wb .rr-reader .rr-style button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--paper);
+  border-color: var(--line);
+  font-weight: 600;
+}
+.wb .rr-callout {
+  padding: 24px 28px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--blue);
+  border-radius: 3px 12px 12px 3px;
+  background: var(--paper);
+}
+.wb .rr-callout > small { color: var(--blue); font-weight: 600; }
+.wb .rr-callout h1 { margin: 6px 0 22px; }
+.wb .rr-callout p { margin: 5px 0 0; }
+.wb .rr-callout > .rr-meta { margin-block-start: 20px; font-size: 13px; }
+.wb .rr-judgment { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+.wb .rr-judgment > div + div { border-inline-start: 1px solid var(--line); padding-inline-start: 24px; }
+.wb .rr-judgment > div > strong { font-size: 14px; }
+.wb .rr-reader nav.rr-tools { margin-block-start: 20px; gap: 4px; }
+.wb .rr-reader nav.rr-tools button { padding: 4px 8px; color: var(--muted); font-size: 13px; }
+.wb .rr-reader nav.rr-tools button:hover { color: var(--blue); }
+.wb .rr-section {
+  padding-block: 24px;
+  margin-block: 16px;
+  border-block-start: 1px solid var(--line);
+}
+.wb .rr-section h2 { margin-block-start: 0; }
+.wb .rr-section > ul { list-style: none; padding: 0; margin: 0; }
+.wb .rr-legacy { margin-block: 24px; }
+.wb .rr-legacy summary { color: var(--muted); font-size: 14px; }
 .wb .rr-reader .rr-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -66,26 +119,75 @@
 .wb .rr-reader[data-financial="true"] [data-direction="up"] strong { color: var(--red); }
 .wb .rr-reader[data-financial="true"] [data-direction="down"] strong { color: var(--green); }
 
-.wb .rr-reader .rr-claim button {
-  display: inline;
-  border: 0;
-  border-radius: 0;
+.wb .rr-claim {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 30px;
+  align-items: start;
+  gap: 4px;
+  margin-block-start: 16px;
+  margin-inline-start: -5px;
+}
+.wb .rr-claim p { margin: 0; }
+.wb .rr-claim :is(.rr-kind, .rr-track) {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border-color: transparent;
   padding: 0;
-  text-align: inherit;
-  font: inherit;
-  color: inherit;
-  background: none;
-  user-select: text;
+  width: 100%;
+  height: 28px;
+  color: var(--muted);
 }
-.wb .rr-reader .rr-claim .rr-cite,
-.wb .rr-reader .rr-claim .rr-category {
-  font-size: 14px;
+.wb .rr-claim .rr-kind span {
+  background: var(--bullet, var(--muted));
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.wb .rr-claim[data-category="fact"] { --bullet: var(--blue); }
+.wb .rr-claim[data-category="calculation"] { --bullet: var(--green); }
+.wb .rr-claim[data-category="inference"] { --bullet: #8d72bd; }
+.wb .rr-claim[data-category="hypothesis"] { --bullet: #bf8638; }
+.wb .rr-claim :is(.rr-kind[aria-pressed="true"], .rr-kind:hover, .rr-track:hover) {
+  background: var(--tint);
   color: var(--blue);
-  font-weight: 600;
-  padding-inline: 4px;
-  min-width: 44px;
 }
-.wb .rr-claim button:hover, .wb .rr-claim button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+.wb .rr-reader .rr-number {
+  font: 500 .92em/1.5 var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  padding: .06em .24em;
+  background: color-mix(in srgb, var(--blue) 7%, var(--paper));
+  border-radius: 4px;
+  box-decoration-break: clone;
+}
+.wb .rr-reader button.rr-cite {
+  display: inline-block;
+  vertical-align: baseline;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 5px;
+  margin-inline-start: 5px;
+  background: var(--surface);
+  color: var(--blue);
+  font-size: 12px;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+}
+.wb .rr-reader button.rr-cite:hover { background: var(--tint); text-decoration: underline; }
+.wb .rr-alternative {
+  margin: 10px 0 0;
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+@container (max-width: 650px) {
+  .wb .rr-callout { padding: 18px 16px; }
+  .wb .rr-judgment { grid-template-columns: 1fr; gap: 16px; }
+  .wb .rr-judgment > div + div { border: 0; border-block-start: 1px solid var(--line); padding: 16px 0 0; }
+  .wb .rr-claim { grid-template-columns: 26px minmax(0, 1fr) 36px; margin-inline-start: -4px; }
+  .wb .rr-section { padding-block: 16px; }
+}
 .wb .rr-reader .rr-methods { margin-block: 28px; padding-block: 12px; border-block: 1px solid var(--line); }
 .wb .rr-methods summary { cursor: pointer; font-weight: 600; }
 .wb .rr-methods li { font-size: 15px; margin-block: 10px; }
@@ -168,7 +270,8 @@
   .wb .rr-reader { font-size: 16px; }
   .wb .rr-reader h1 { font-size: 25px; }
   .wb .rr-reader h2 { font-size: 20px; }
-  .wb .rr-reader .rr-claim button { min-height: 44px; }
+  .wb .rr-reader .rr-claim button { min-height: 36px; }
+  .wb .rr-reader .rr-claim .rr-track { min-height: 44px; }
   .wb .rr-reader .rr-drawer { width: min(440px, 100%); }
   .wb .rr-drawer::backdrop { background: rgb(12 20 31 / 38%); }
 }
@@ -177,9 +280,12 @@
 }
 @page { size: A4; margin: 18mm 16mm; }
 @media print {
-  .wb .rr-reader { width: 100%; font-size: 11pt; color: #111; background: white; }
+  .wb .rr-reader, .wb[data-theme="dark"] .rr-reader {
+    --ink: #111; --muted: #444; --blue: #174b83; --paper: white; --surface: white; --line: #ccd3dc;
+    width: 100%; font-size: 11pt; color: var(--ink); background: white;
+  }
   .wb .rr-reader :is(h1,h2,h3) { break-after: avoid; }
   .wb .rr-reader :is(figure, tr, .rr-metrics) { break-inside: avoid; }
   .wb .rr-reader thead { display: table-header-group; }
-  .wb .rr-reader :is(.rr-controls, .rr-actions, .rr-follow, nav, dialog) { display: none; }
+  .wb .rr-reader :is(.rr-controls, .rr-actions, .rr-follow, .rr-track, nav, dialog) { display: none; }
 }

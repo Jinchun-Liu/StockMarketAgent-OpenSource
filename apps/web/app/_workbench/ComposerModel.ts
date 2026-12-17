@@ -15,6 +15,8 @@ export const defaultOptions: Options = {
   output: { ...version, layout: "one_page", style: "plain", language: "zh-CN" },
 };
 export const depthLabels = { quick: "快速了解", standard: "标准研究", deep: "深度研究" };
+// Under v3.2, sec-edgar also admits US EOD lookup for authorized market users.
+// Keep the same two refs for preflight and creation, including legacy saved scopes.
 export const webScope = { source_policy: "custom", allowed_sources: ["sec-edgar", "governed-web"] } satisfies Pick<Options, "source_policy" | "allowed_sources">;
 export function isWebScope(options: Pick<Options, "source_policy" | "allowed_sources">) {
   return options.source_policy === "custom" && options.allowed_sources?.length === 2 &&

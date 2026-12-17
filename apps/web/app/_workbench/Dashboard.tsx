@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { explain, filings, Gaps } from "./financePresentation";
 import { FinanceContext } from "./FinanceContext";
 import { analysisPath, matchesSnapshot, type AnalysisPageV3, type FinancePoint, type Query, type Report, type View } from "./financeTypes";
+import { useFullAnalysis } from "./useFullAnalysis";
+import { useMemoPages } from "./useMemoPages";
 import { Lab } from "./Lab";
 import { FinancePlots, MarketChart, Spark } from "./plots";
 import { Provenance } from "./Provenance";
@@ -65,10 +67,16 @@ export function Dashboard(props: Props) {
 function Snapshot({report, latest, view, query, reader, navigate, onVersion, onCreated}: Props & {query: Query}) {
   const [cursor, setCursor] = useState("");
   const [selection, select] = useState<FinancePoint | string | string[]>();
-  const resource = useResource<AnalysisPageV3>(analysisPath(report,query,cursor), true);
+  const manual = view === "lab";
+  const single = useResource<AnalysisPageV3>(manual ? analysisPath(report,query,cursor) : null, true);
+  const full = useFullAnalysis(report, query, !manual);
+  const resource = manual ? single : full;
   const data = resource.data;
   const page = data && matchesSnapshot(data, report, query) ? data : undefined;
   const legacy = page?.gaps.some(s => s.split(" ")[0] === "legacy_snapshot_absent");
+  const onImport = useCallback(() => navigate("lab"), [navigate]);
+  const inline = view === "memo" && !!page && !legacy;
+  const memo = useMemoPages(report, page, inline);
   const blocked = resource.status === 403 || resource.status === 401 || resource.status === 410;
   const subject = report.subjects?.[0];
   const summary = report.summary_30s;
@@ -79,7 +87,10 @@ function Snapshot({report, latest, view, query, reader, navigate, onVersion, onC
   function turn(next: string) { select(undefined); setCursor(next); }
   const missingMarket = page?.status === "unavailable" && page.gaps.some(gap => gap.split(" ")[0] === "market_display_not_granted");
   const showReader = !blocked && (view === "memo" || (view !== "lab" && legacy));
-  return <FinanceContext.Provider value={page ? {sources:page.sources, openSource:select} : null}>
+  return <FinanceContext.Provider value={page ? {
+    sources: memo.sources, openSource: select,
+    ...(inline ? {memo: {...memo, onImport}} : {}),
+  } : null}>
     {host && createPortal(context, host)}
     <div className="fa-snapshot">
       <div className="fa-context-line">{context}</div>
@@ -118,7 +129,7 @@ function Snapshot({report, latest, view, query, reader, navigate, onVersion, onC
         </Card>}
         {cursor && <Button onClick={() => turn("")}>返回分析首页</Button>}
         {page?.next_cursor && <Button onClick={() => turn(page.next_cursor!)}>下一页分析</Button>}
-        {page && selection && <Provenance page={page} report={report} selection={selection} close={() => select(undefined)}/>}
+        {page && selection && <Provenance page={{...page, sources:memo.sources}} report={report} selection={selection} close={() => select(undefined)}/>}
       </>}
     </div>
     {showReader && reader}

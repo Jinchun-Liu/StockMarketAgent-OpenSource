@@ -189,7 +189,7 @@ export function Workbench() {
             frozenVersion={study[2] ? Number(study[2]) : undefined}
             onOpen={open}
             trackingLimit={data.budget.caps.tracking_limit}
-            dashboardWide={view !== "memo"}
+            onReadMemo={() => setView("memo")}
             renderReport={(report, reader, session) =>
               <Dashboard key={[report.session_id, report.version, view].join("/")} report={report} view={view}
                 latest={session.latest_report_version ?? report.version} reader={reader} navigate={navigate}

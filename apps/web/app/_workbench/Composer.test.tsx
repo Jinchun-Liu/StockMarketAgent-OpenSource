@@ -48,11 +48,11 @@ beforeEach(() => {
     if (path === "/transcriptions" && failVoice) throw new Error("offline");
     let data: unknown = { items: [] };
     if (path === "/instruments/resolve") data = { candidates: parsed.searchParams.get("q")?.includes("远川") ? [candidate] : [], hints: [] };
-    if (path === "/instruments/resolve" && ["英伟达", "NVDA", "AMD", "INTC"].includes(parsed.searchParams.get("q") ?? "")) {
+    if (path === "/instruments/resolve" && ["英伟达", "NVDA", "AMD", "INTC", "TSM"].includes(parsed.searchParams.get("q") ?? "")) {
       const name = parsed.searchParams.get("q");
       const ticker = name === "英伟达" ? "NVDA" : name;
       data = { candidates: [{
-        ...candidate, display_name: ticker === "NVDA" ? "英伟达" : ticker, ticker, ref: "XNAS:" + ticker,
+        ...candidate, display_name: ticker === "NVDA" ? "英伟达" : ticker, ticker, ref: ticker === "TSM" ? "XNYS:TSM" : "XNAS:" + ticker,
         data_authenticity: "dev_only_unverified",
       }], hints: [], needs_confirmation: false };
     }
@@ -80,19 +80,19 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
-it("resolves a seeded Chinese question and preflights the exact chosen SEC + web scope", async () => {
-  const seed = "你看好当前的英伟达吗，";
+it.each([["英伟达", "XNAS:NVDA"], ["TSM", "XNYS:TSM"]])("preflights the same SEC + web scope for %s", async (name, ref) => {
+  const seed = `你看好当前的${name}吗，`;
   render(<Composer seed={seed} bootstrap={{ ...bootstrap, mode: "live_astra" }} onOpen={open} />);
   expect(input()).toHaveValue(seed);
-  await screen.findByRole("button", { name: /英伟达 XNAS:NVDA/ });
+  await screen.findByRole("button", { name: new RegExp(name + " " + ref) });
   click("官方财报 + 联网资讯");
   click("深度");
   click("发送");
   await waitFor(() => expect(created()).toHaveLength(1));
-  expect(calls.filter(c => c.path === "/instruments/resolve").map(c => c.q)).toEqual(["英伟达"]);
+  expect(calls.filter(c => c.path === "/instruments/resolve").map(c => c.q)).toEqual([name]);
   expect(created()[0]?.body).toMatchObject({
     question: seed, depth: "deep", source_policy: "custom", allowed_sources: ["sec-edgar", "governed-web"],
-    subjects: [{ ref: "XNAS:NVDA" }], execution_mode_preference: "live_astra", as_of: null,
+    subjects: [{ ref }], execution_mode_preference: "live_astra", as_of: null,
   });
   expect(calls.find(c => c.path.endsWith("/preflight"))?.body).toEqual(created()[0]?.body);
 });

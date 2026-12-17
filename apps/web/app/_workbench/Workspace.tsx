@@ -132,7 +132,7 @@ function Elapsed({ from, to }: { from: string; to?: string | undefined }) {
 
 type WorkspaceProps = {
   renderReport?: (report: Report, reader: React.ReactNode, session: Session) => React.ReactNode;
-  dashboardWide?: boolean;
+  onReadMemo?: () => void;
   id: string;
   onOpen: (id: string, version?: number) => void;
   trackingLimit?: string;
@@ -174,7 +174,7 @@ export function Workspace(props: WorkspaceProps) {
 function AuthorizedWorkspace({
   id,
   renderReport,
-  dashboardWide,
+  onReadMemo,
   onOpen,
   trackingLimit,
   frozenVersion,
@@ -187,6 +187,8 @@ function AuthorizedWorkspace({
   const [streamError, setStreamError] = useState("");
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
+  const [trace, setTrace] = useState(false);
+  const reading = useRef<HTMLElement>(null);
   const [fork, setFork] = useState(false);
   const [results, setResults] = useState(false);
   const [selection, setSelection] = useState<{ title: string; ref: Schema["SelectionRefV3"] | undefined }>();
@@ -228,7 +230,10 @@ function AuthorizedWorkspace({
         if (!page.has_more || page.last_seq <= cursor) break;
         cursor = page.last_seq;
       }
-      if (active) setEvents([...records.values()].sort((a, b) => a.seq - b.seq));
+      if (active) {
+        setEvents([...records.values()].sort((a, b) => a.seq - b.seq));
+        setStreamError("");
+      }
     }
     archive().catch((e) => {
       if (active) setStreamError(message(e));
@@ -286,6 +291,7 @@ function AuthorizedWorkspace({
       pending.current = null;
       setSession(response.session);
       setFork(false);
+      setTrace(false);
       if (request.operation === "supplement") setText("");
       if (response.fork) onOpen(response.fork.session_id);
       if (request.operation === "finish_with_current") setResults(true);
@@ -347,7 +353,7 @@ function AuthorizedWorkspace({
     </>
   );
   const reader = report.data && renderReport ? renderReport(report.data, reportBody, session) : reportBody;
-  if (historical || (dashboardWide && reader && stopped))
+  if (historical)
     return (
       <section className="wb-page" aria-label="研究结果">
         {reader ?? <Pending resource={report} />}
@@ -360,6 +366,135 @@ function AuthorizedWorkspace({
       expected_directive_version: session.directive_version,
       ...(operation === "supplement" ? { instruction: text.trim() } : {}),
     });
+  const { parent_session_id: parentId, parent_report_version: parentVersion } = session;
+  const parentLink = parentId && parentVersion && (
+    <button onClick={() => onOpen(parentId, parentVersion)}>查看原研究 v{parentVersion}</button>
+  );
+  const dialogue = (
+    <aside className="wb-dialogue" aria-label="研究对话">
+      <div className="stack">
+        <a href="#history">← 历史</a>
+        <h1>{request.question}</h1>
+        <Badges session={session} />
+        <small>
+          {[
+            request.subjects?.map((x) => x.display_name).join("、"),
+            depthLabels[request.depth],
+            isWebScope(request) ? "官方财报 + 联网资讯" : sourceLabels[request.source_policy],
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          <br />
+          {!request.as_of && !stopped && !report.data && !session.parent_session_id && session.model_mode === "live_astra"
+            ? "正在同步，截点待确认" : <>截点 {stamp(report.data?.as_of ?? session.as_of)}（北京时间）</>}
+        </small>
+        {parentLink}
+        <div role="status">
+          {stopped ? execution[status] : (latest?.summary ?? execution[status])}
+          {!stopped && status !== "paused" && <progress aria-label="研究进度" aria-valuetext={latest?.summary ?? execution[status]} />}
+          {status === "paused" && <p>在途工具 {session.in_flight_count} 项</p>}
+        </div>
+        <small>
+          耗时{" "}
+          {stopped && !latest ? (
+            "暂无记录"
+          ) : (
+            <Elapsed from={session.created_at} to={stopped ? latest?.occurred_at : undefined} />
+          )}{" "}
+          · {latest ? "更新于 " + stamp(latest.occurred_at) : "创建于 " + stamp(session.created_at)}
+        </small>
+        {!stopped && findings.length > 0 && <p>最新核验 · {findings.at(-1)?.summary}</p>}
+        <div>
+          已结算 {budget.settled_units} ＋ 预留 {budget.reserved_units} / {budget.limit_units} 预算单位
+          <progress aria-label="已用及预留预算" max="1" value={Number(budget.utilization_ratio)} />
+          {budget.warning_80pct && <strong role="alert">已用及预留达到预算的 80%</strong>}
+        </div>
+        {(reason || streamError) && <Pending resource={{ error: reason || streamError, reload }} />}
+        {!stopped && (
+          <>
+            <textarea
+              rows={3}
+              aria-label="补充要求"
+              placeholder="补充要求，或调整调查方向"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="row">
+              <button className="primary" disabled={busy || !text.trim()} onClick={() => act("supplement")}>
+                补充要求
+              </button>
+              <button disabled={busy} onClick={() => act(status === "paused" ? "resume" : "pause")}>
+                {status === "paused" ? "恢复" : "暂停"}
+              </button>
+              <button disabled={busy} onClick={() => act("cancel")}>
+                取消研究
+              </button>
+              <button onClick={() => setResults(true)}>先看已有结果</button>
+              <button disabled={busy} onClick={() => act("finish_with_current")}>
+                以当前结果结束
+              </button>
+            </div>
+          </>
+        )}
+        {status === "failed" && (
+          <button disabled={busy} onClick={() => act("retry")}>
+            从检查点重试
+          </button>
+        )}
+        {status !== "cancelled" && <button onClick={() => { setTrace(false); setFork(true); }}>更改对象或截点</button>}
+        <details open={!stopped || trace}>
+          <summary>研究记录（{events.length}）</summary>
+          {events.map((event) => (
+            <p key={event.seq}>
+              <small>{eventLabels[event.kind]} · {stamp(event.occurred_at)}</small>
+              <br />
+              {event.summary}
+            </p>
+          ))}
+        </details>
+      </div>
+    </aside>
+  );
+  const scope = fork && (
+    <Scope session={session} onClose={() => setFork(false)} busy={busy} submit={submit} error={reason} />
+  );
+  if (stopped && report.data) {
+    const current = report.data.version;
+    return (
+      <section ref={reading} className="wb-page wb-immersive" aria-label="研究结果">
+        <div className="row wb-report-actions">
+          {parentLink}
+          <button aria-haspopup="dialog" aria-expanded={trace} onClick={() => setTrace(true)}>
+            执行轨迹与追问（{events.length}）
+          </button>
+          {status !== "cancelled" && (
+            <button aria-haspopup="dialog" onClick={() => setFork(true)}>新建范围/截点对比</button>
+          )}
+        </div>
+        {reader}
+        {trace && (
+          <Dialog title="执行轨迹与追问" onClose={() => setTrace(false)}>
+            <div className="wb-trace">
+              <div className="row">
+                <button className="primary" onClick={() => {
+                  setTrace(false);
+                  onReadMemo?.();
+                  requestAnimationFrame(() => reading.current?.querySelector<HTMLTextAreaElement>(".rr-follow textarea")?.focus());
+                }}>追问当前报告</button>
+                {current > 1 && <label>查看报告版本
+                  <select value={current} onChange={e => onOpen(id, Number(e.target.value))}>
+                    {Array.from({length: current}, (_, i) => <option key={i} value={current - i}>v{current - i}</option>)}
+                  </select>
+                </label>}
+              </div>
+              {dialogue}
+            </div>
+          </Dialog>
+        )}
+        {scope}
+      </section>
+    );
+  }
   return (
     <section className="wb-study" data-results={results}>
       <div className="wb-segment row">
@@ -370,93 +505,7 @@ function AuthorizedWorkspace({
           研究结果
         </button>
       </div>
-      <aside className="wb-dialogue" aria-label="研究对话">
-        <div className="stack">
-          <a href="#history">← 历史</a>
-          <h1>{request.question}</h1>
-          <Badges session={session} />
-          <small>
-            {[
-              request.subjects?.map((x) => x.display_name).join("、"),
-              depthLabels[request.depth],
-              isWebScope(request) ? "官方财报 + 联网资讯" : sourceLabels[request.source_policy],
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-            <br />
-            {!request.as_of && !stopped && !report.data && !session.parent_session_id && session.model_mode === "live_astra"
-              ? "正在同步，截点待确认" : <>截点 {stamp(report.data?.as_of ?? session.as_of)}（北京时间）</>}
-          </small>
-          {session.parent_session_id && session.parent_report_version && (
-            <button onClick={() => onOpen(session.parent_session_id!, session.parent_report_version!)}>
-              查看原研究 v{session.parent_report_version}
-            </button>
-          )}
-          <div role="status">
-            {stopped ? execution[status] : (latest?.summary ?? execution[status])}
-            {!stopped && status !== "paused" && <progress aria-label="研究进度" aria-valuetext={latest?.summary ?? execution[status]} />}
-            {status === "paused" && <p>在途工具 {session.in_flight_count} 项</p>}
-          </div>
-          <small>
-            耗时{" "}
-            {stopped && !latest ? (
-              "暂无记录"
-            ) : (
-              <Elapsed from={session.created_at} to={stopped ? latest?.occurred_at : undefined} />
-            )}{" "}
-            · {latest ? "更新于 " + stamp(latest.occurred_at) : "创建于 " + stamp(session.created_at)}
-          </small>
-          {!stopped && findings.length > 0 && <p>最新核验 · {findings.at(-1)?.summary}</p>}
-          <div>
-            已结算 {budget.settled_units} ＋ 预留 {budget.reserved_units} / {budget.limit_units} 预算单位
-            <progress aria-label="已用及预留预算" max="1" value={Number(budget.utilization_ratio)} />
-            {budget.warning_80pct && <strong role="alert">已用及预留达到预算的 80%</strong>}
-          </div>
-          {(reason || streamError) && <Pending resource={{ error: reason || streamError, reload }} />}
-          {!stopped && (
-            <>
-              <textarea
-                rows={3}
-                aria-label="补充要求"
-                placeholder="补充要求，或调整调查方向"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-              <div className="row">
-                <button className="primary" disabled={busy || !text.trim()} onClick={() => act("supplement")}>
-                  补充要求
-                </button>
-                <button disabled={busy} onClick={() => act(status === "paused" ? "resume" : "pause")}>
-                  {status === "paused" ? "恢复" : "暂停"}
-                </button>
-                <button disabled={busy} onClick={() => act("cancel")}>
-                  取消研究
-                </button>
-                <button onClick={() => setResults(true)}>先看已有结果</button>
-                <button disabled={busy} onClick={() => act("finish_with_current")}>
-                  以当前结果结束
-                </button>
-              </div>
-            </>
-          )}
-          {status === "failed" && (
-            <button disabled={busy} onClick={() => act("retry")}>
-              从检查点重试
-            </button>
-          )}
-          {status !== "cancelled" && <button onClick={() => setFork(true)}>更改对象或截点</button>}
-          <details open={!stopped}>
-            <summary>研究记录（{events.length}）</summary>
-            {events.map((event) => (
-              <p key={event.seq}>
-                <small>{eventLabels[event.kind]} · {stamp(event.occurred_at)}</small>
-                <br />
-                {event.summary}
-              </p>
-            ))}
-          </details>
-        </div>
-      </aside>
+      {dialogue}
       <section className="wb-results" aria-label="研究结果">
         {reader ?? (version ? (
           <Pending resource={report} />
@@ -475,9 +524,7 @@ function AuthorizedWorkspace({
           </div>
         ))}
       </section>
-      {fork && (
-        <Scope session={session} onClose={() => setFork(false)} busy={busy} submit={submit} error={reason} />
-      )}
+      {scope}
     </section>
   );
 }

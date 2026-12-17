@@ -43,9 +43,10 @@ export function Spark({series,onPoint}:{series:Series;onPoint:SelectPoint}) {
   return <Graphic series={group} onPoint={onPoint} spark />;
 }
 
-function Plot({panel,onPoint}:{panel:Panel;onPoint:SelectPoint}) {
+export function Plot({panel,onPoint}:{panel:Panel;onPoint:SelectPoint}) {
   const {id,title,series}=panel;
   const rows=rowsOf(series);
+  const [expanded,setExpanded]=useState(false);
   const kind=series[0]?.plot;
   const mix=kind==="treemap" || kind==="donut";
   const [tree,setTree]=useState(kind==="treemap");
@@ -81,9 +82,9 @@ function Plot({panel,onPoint}:{panel:Panel;onPoint:SelectPoint}) {
     {mix && <button type="button" onClick={()=>setTree(!tree)}>{tree ? "环形图" : "矩形树图"}</button>}
     {!table && <Graphic series={items} tree={tree} onPoint={onPoint}/>}
     {unscored.map(reason=><div key={reason}><small>未评分 · {reason}</small></div>)}
-    <details open={table || id==="calibration"}>
+    <details open={table || id==="calibration" || expanded} onToggle={event=>setExpanded(event.currentTarget.open)}>
       <summary>等价数据表 · {rows.length} 项</summary>
-      <div className={styles.scroll} tabIndex={0} role="region" aria-label={title+"原值"}>
+      {(rows.length<=96 || expanded || table || id==="calibration") && <div className={styles.scroll} tabIndex={0} role="region" aria-label={title+"原值"}>
         <table aria-label={title}><thead><tr><th>主体</th><th>期间 / 分组</th><th>指标</th><th>原值与溯源</th></tr></thead>
           <tbody>{rows.map(({point:p,series:s})=><tr key={p.chart_point_id}>
             <th scope="row">{s.subject_ref}</th><td>{p.period} {p.series}</td>
@@ -91,7 +92,7 @@ function Plot({panel,onPoint}:{panel:Panel;onPoint:SelectPoint}) {
             <td><button type="button" onClick={()=>onPoint(p)}>{raw(p,id==="peer_quality")}</button></td>
           </tr>)}</tbody>
         </table>
-      </div>
+      </div>}
     </details>
   </figure>;
 }

@@ -50,8 +50,9 @@ async function request<T>(
   key?: string,
   option?: SyntheticReplay | { adminKey: string },
   accept = "application/json",
+  cancel?: AbortSignal,
 ): Promise<{ data: T; headers: Headers }> {
-  const { signal } = identity;
+  const signal = cancel ? AbortSignal.any([identity.signal, cancel]) : identity.signal;
   let response: Response;
   try {
     response = await fetch("/api/v3" + path, {

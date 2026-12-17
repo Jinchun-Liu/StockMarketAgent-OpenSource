@@ -2,7 +2,7 @@ import { explain } from "../financePresentation";
 import type { AnalysisPageV3, ChartDataPointV3, MetricSeriesV3, PriceBarV3 } from "../financeTypes";
 
 export type Point = ChartDataPointV3;
-export type Series = MetricSeriesV3;
+export type Series = MetricSeriesV3 & { median?: Point };
 export type SelectPoint = (point: Point | PriceBarV3) => void;
 export type PlotProps = { page: AnalysisPageV3; onPoint: SelectPoint };
 export type Row = { series: Series; point: Point };
@@ -45,6 +45,10 @@ export function panelsOf(page: AnalysisPageV3) {
     if (page.view === "market" && s.plot === "area") id = "drawdown";
     const title = id==="peer_metrics" ? "同行比较 · " + s.label + (s.role==="yoy" ? "同比" : "") : titles[id] ?? s.label;
     const dimension = id==="peer_metrics" ? [s.metric_id,s.unit] : [];
+    if (page.view === "market" && id === "valuation") {
+      // Market cap and valuation multiples have different scales and units.
+      dimension.push(s.subject_ref, s.unit);
+    }
     // Separate unrelated entities before laying out financial bridges or composition.
     if (["waterfall","donut","treemap"].includes(s.plot)) dimension.push(s.subject_ref);
     const key = JSON.stringify([id, ...dimension, s.plot === "table" && !["calibration", "market_risk"].includes(id)]);

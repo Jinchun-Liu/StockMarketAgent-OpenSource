@@ -71,7 +71,7 @@ it.each([["official_filing", "SEC 10-Q"], ["governed_web", "Web"]] as const)(
       <Reader report={report} onOpen={vi.fn()} onTrack={vi.fn()} />
     </FinanceContext.Provider>);
     click("核查引用 " + label + " · E04");
-    click("专业");
+    click("专业投研");
     click("核查引用 " + label + " · E04");
     expect(openSource).toHaveBeenCalledTimes(2);
     expect(openSource).toHaveBeenCalledWith("E04");
@@ -83,7 +83,7 @@ it("distinguishes zero scores from required missing dimensions and keeps citatio
   expect(screen.getByText("0.0")).toBeTruthy();
   expect(screen.getAllByText("未评分")).toHaveLength(2);
   expect(screen.getByText("缺少短期负债")).toBeTruthy();
-  click("专业");
+  click("专业投研");
   expect(screen.getByText("无法由应收增量直接推断客户逾期。")).toBeTruthy();
   expect(screen.getByRole("button", { name: "核查引用 E04" })).toBeTruthy();
 });
@@ -234,7 +234,7 @@ it.each([true, false])("replaces a metric selection with the exact summary claim
   click(/现金净流量 \/ 净利润/);
   await screen.findByText("经营性应收项目的减少");
   click("关闭核查侧栏");
-  const summary = screen.getByRole("article").querySelector("header > p")!;
+  const summary = screen.getByRole("article").querySelector(".rr-answer")!;
   const range = document.createRange();
   range.selectNodeContents(summary);
   const selected = window.getSelection()!;
@@ -352,4 +352,53 @@ it("shows all resolved scope entries and invalidates confirmation on question or
   expect(JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body))).toMatchObject({
     question: "查汉江", additional_sources: ["synthetic-disclosures"],
   });
+});
+
+it.each([
+  ["【业绩拐点】营收 35,082 百万美元，同比增长 +114.2%。", "业绩拐点", ["35,082 百万美元", "+114.2%"]],
+  ["**估值**：截至 2026-10-25 的市盈率为 38.5 倍。", "估值", ["2026-10-25", "38.5 倍"]],
+  ["盈利质量：毛利率为 62.4%。", "盈利质量", ["62.4%"]],
+] as const)("renders a prose claim with the lead and original financial values in %s", (text, lead, values) => {
+  const section = report.sections_full[0]!;
+  const claim = { ...block, text, evidence_ids: ["E04"], alternative_explanation: "基数偏低" };
+  const { onTrack } = mount({ ...report, sections_full: [{ ...section, plain_blocks: [claim] }] });
+  expect(screen.getByText(lead).tagName).toBe("STRONG");
+  for (const value of values) expect(screen.getByText(value).classList.contains("rr-number")).toBe(true);
+  expect(screen.getByText(/替代解释：基数偏低/).tagName).toBe("BLOCKQUOTE");
+  expect(screen.queryByRole("button", { name: text })).toBeNull();
+  click("跟踪假设 · " + text);
+  expect(onTrack).toHaveBeenCalledWith(text, { ...version, claim_id: "c1" });
+});
+
+it("opens all cited cells for one filing, isolates earlier filings and groups a web host", () => {
+  const openSource = vi.fn();
+  const sources: Schema["AnalysisSourceV3"][] = Array.from({ length: 8 }, (_, i) => ({
+    schema_version: "3.1", kind: i < 6 ? "official_filing" : "governed_web",
+    source_id: i < 6 ? "sec-edgar" : "governed-web", title: i < 6 ? "XNAS:NVDA 10-Q" : "消息" + i,
+    evidence_id: "E" + i, locator: "Cell " + i, known_at: as_of, retrieved_at: as_of,
+    disclosed_at: i === 5 ? "2025-01-01T00:00:00Z" : as_of,
+    url: i < 6 ? "https://www.sec.gov/Archives/report" : "https://news.example.org/" + i,
+  }));
+  const section = report.sections_full[0]!;
+  const claim = { ...block, evidence_ids: [...sources.map(s => s.evidence_id), "E0"] };
+  const current = { ...report, sections_full: [{ ...section, plain_blocks: [claim] }] };
+  render(<FinanceContext.Provider value={{ sources, openSource }}>
+    <Reader report={current} onOpen={vi.fn()} onTrack={vi.fn()} />
+  </FinanceContext.Provider>);
+  expect(screen.getAllByRole("button", { name: /核查引用/ })).toHaveLength(3);
+  fireEvent.click(screen.getByText("[10-Q · 5]"));
+  expect(openSource).toHaveBeenLastCalledWith(["E0", "E1", "E2", "E3", "E4"]);
+  fireEvent.click(screen.getByText("[10-Q]"));
+  expect(openSource).toHaveBeenLastCalledWith("E5");
+  fireEvent.click(screen.getByText("[Web · news.example.org · 2]"));
+  expect(openSource).toHaveBeenLastCalledWith(["E6", "E7"]);
+});
+
+it("opens the exact report calculation from a compact claim citation", async () => {
+  const section = report.sections_full[0]!;
+  const claim = { ...block, calculation_id: "ratio", evidence_ids: ["E04"] };
+  const { fetcher } = mount({ ...report, sections_full: [{ ...section, plain_blocks: [claim] }] });
+  fetcher.mockResolvedValue(result(evidence));
+  click("查看复算 · " + block.text);
+  expect(await screen.findByText(/72 ÷ 120 × 100 = 60 %/)).toBeTruthy();
 });

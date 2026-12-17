@@ -1,0 +1,72 @@
+.wb .memo-chart,
+.wb .memo-import {
+  width: min(100%, 1080px);
+  min-width: 0;
+  margin: 24px auto;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.wb .memo-chart-head,
+.wb .memo-import,
+.wb .memo-percentile,
+.wb .memo-chart-head [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.wb .memo-chart-head {
+  margin-bottom: 12px;
+  gap: 10px 16px;
+}
+.wb .memo-chart-head h3 {
+  margin: 0 auto 0 0;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.wb .memo-chart-head [role="group"] {
+  padding: 3px;
+  background: var(--tint);
+  border-radius: 9px;
+  gap: 2px;
+}
+.wb .memo-chart-head button,
+.wb .memo-import button {
+  min-height: 34px;
+  font-size: 13px;
+  line-height: 1.4;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  padding: 6px 9px;
+}
+.wb .memo-chart-head button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+.wb .memo-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 14px;
+}
+.wb .memo-chart figure { margin: 0; }
+.wb .memo-chart figcaption { font-size: 15px; }
+.wb .memo-chart figure a { font-size: 12px; color: var(--muted); }
+.wb .memo-import {
+  background: var(--tint);
+  padding: 6px 14px;
+  border-radius: 8px;
+  color: var(--muted);
+  justify-content: space-between;
+}
+.wb .memo-import button,
+.wb .memo-percentile button { color: var(--blue); }
+.wb .memo-percentile button:first-of-type { background: var(--tint); }
+@media (max-width: 700px), (pointer: coarse) {
+  .wb .memo-chart-head button, .wb .memo-import button { min-height: 44px; }
+}
+@media print {
+  .wb .memo-chart-head [aria-pressed="false"], .wb .memo-import { display: none; }
+  .wb .memo-chart { break-inside: avoid; }
+}

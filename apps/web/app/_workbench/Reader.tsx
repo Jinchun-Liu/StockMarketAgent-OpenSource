@@ -1,9 +1,11 @@
 "use client";
 
 import { randomId } from "@/lib/random-id";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { api, Dialog, type Schema } from "./shared";
 import { changeBinding, summarySelection, type Selection } from "./ReaderBindings";
+import { MemoClaim, Quantities } from "./MemoClaim";
+import { useMemoVisuals } from "./MemoVisuals";
 import { Chart } from "./Charts";
 import { cutoff, EvidenceDrawer, type EvidenceTarget, type ReadingAnchor } from "./ReaderEvidence";
 import { explain } from "./financePresentation";
@@ -26,7 +28,6 @@ type Props = {
   onTrack: (proposition: string, selectionRef?: SelectionRef) => void;
 };
 
-const claims = { fact: "事实", calculation: "精确复算", inference: "推断 · 有据推演", hypothesis: "待核验假设", unknown: "信息缺口" };
 const directions = { up: "上升", down: "下降", flat: "持平", unknown: "方向未知" };
 const completeness = { full: "完整", partial: "部分可用", insufficient_evidence: "资料不足" };
 const authenticity = { synthetic_demo: "合成示例", dev_only_unverified: "DEV_ONLY", licensed_real: "正式授权" };
@@ -45,6 +46,7 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
   const base = `/research-sessions/${encodeURIComponent(report.session_id)}`;
   const summary = report.summary_30s;
   const [professional, setProfessional] = useState(initialStyle === "professional");
+  const visuals = useMemoVisuals(report, professional);
   const [colored, setColored] = useState(false);
   const [selection, select] = useState<Selection>();
   const [target, setTarget] = useState<EvidenceTarget>();
@@ -144,13 +146,39 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
         <span>{report.model_mode === "offline_deterministic" ? "离线确定性演示" : "GPT-6.3 Astra"}</span>
         <span>{authenticity[report.data_authenticity]}</span>
       </div>
-      <h1>{historical ? report.title : summary.headline}</h1>
-      {historical && <>
-        <p className="rr-meta">{report.subjects?.map((subject) => subject.display_name).join("、") || "未指定标的"} · {report.scope} · 截止 {cutoff(report.as_of)}（上海）</p>
-        {summary.headline !== report.title && <p><strong>{summary.headline}</strong></p>}
-      </>}
-      <p>{summary.core_answer}</p>
-      <div className="rr-metrics">
+      <div className="rr-tools rr-controls">
+        {!!report.sections_full.length && <div className="rr-style" role="group" aria-label="阅读模式">
+          <button aria-pressed={!professional} onClick={() => setProfessional(false)}>通俗解读</button>
+          <button aria-pressed={professional} onClick={() => setProfessional(true)}>专业投研</button>
+        </div>}
+        {visuals.toggle}
+        <button onClick={() => setTool("compare")}>比较版本</button>
+        <button onClick={() => setTool("export")}>导出<span aria-hidden="true"> PDF</span></button>
+        <button aria-pressed={colored} onClick={() => setColored(!colored)}>红涨绿跌</button>
+      </div>
+      <div className="rr-callout">
+        <small>30 秒核心判断</small>
+        <h1>{historical ? report.title : summary.headline}</h1>
+        {historical && summary.headline !== report.title && <p><strong>{summary.headline}</strong></p>}
+        <div className="rr-judgment">
+          <div>
+            <strong>核心研判</strong>
+            <p className="rr-answer"><Quantities text={summary.core_answer} /></p>
+          </div>
+          <div>
+            <strong>反证与风险边界</strong>
+            <p><Quantities text={summary.counter_evidence_or_gap} /></p>
+          </div>
+        </div>
+        <p className="rr-meta">
+          {historical && (report.subjects?.map(subject => subject.display_name).join("、") || "未指定标的") + " · "}
+          {report.scope} · 截止 {cutoff(report.as_of)}（上海）
+        </p>
+      </div>
+    </header>
+    {visuals.snapshot}
+    {(!!summary.metrics.length || ratioChange?.result != null) && <div className="rr-reader-column">
+      {!!summary.metrics.length && <div className="rr-metrics">
         {summary.metrics.slice(0, 3).map((metric) => {
           const value = financialValue(metric.value);
           return <button key={metric.metric_id} data-direction={metric.direction} onClick={(event) =>
@@ -160,21 +188,37 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
             <span>{metric.period} · {directions[metric.direction]}</span>
           </button>;
         })}
-      </div>
+      </div>}
       {ratioChange?.result != null && <button className="quiet rr-change" onClick={(event) => {
         select(undefined);
         setTarget({ anchor: event.currentTarget, ids: ratioChange.operand_evidence_ids, calculation: ratioChange });
       }}>{ratioChange.period} · {ratioChange.scope} · 变动 {financialValue(ratioChange.result)} {ratioChange.unit}</button>}
-      <p className="rr-gap"><strong>反证与缺口</strong>　{summary.counter_evidence_or_gap}</p>
-      {!historical && <p className="rr-meta">{report.scope} · 截止 {cutoff(report.as_of)}（上海）</p>}
-      <div className="rr-tools rr-controls">
-        <button onClick={() => setTool("compare")}>比较版本</button>
-        <button onClick={() => setTool("export")}>导出</button>
-        <button aria-pressed={colored} onClick={() => setColored(!colored)}>红涨绿跌</button>
-      </div>
-    </header>
-    {!!report.charts_3m.length && <section>
-      <h2>关键图表</h2>
+    </div>}
+    {!!report.sections_full.length && <>
+      <nav className="rr-tools rr-reader-column" aria-label="报告目录">
+        {report.sections_full.map((section) => <button key={section.anchor} className="quiet"
+          onClick={() => document.getElementById("report-" + section.anchor)?.focus()}>{section.title}</button>)}
+      </nav>
+      {report.sections_full.map((section, index) => <Fragment key={section.anchor}>
+        <section className="rr-reader-column rr-section">
+          <h2 tabIndex={-1} id={"report-" + section.anchor}>{section.title}</h2>
+          <ul>
+            {(professional ? section.professional_blocks : section.plain_blocks).map(claim => {
+              const item = { ...claim, label: claim.text, ref: { schema_version, claim_id: claim.claim_id } as const };
+              return <MemoClaim key={claim.claim_id} claim={claim}
+                selected={selection?.ref.claim_id === claim.claim_id}
+                onSelect={() => select(item)}
+                onTrack={() => onTrack(claim.text, item.ref)}
+                inspect={(anchor, id) => inspect(item, anchor, id)} />;
+            })}
+          </ul>
+        </section>
+        {visuals.after(section, index)}
+      </Fragment>)}
+    </>}
+    {visuals.tail}
+    {!!report.charts_3m.length && <details className="rr-reader-column rr-legacy" open={!finance}>
+      <summary>关键图表与复算明细</summary>
       {report.charts_3m.slice(0, 3).map((chart) =>
         <Chart key={chart.chart_id} chart={chart} financialColors={colored}
           onChangeSelect={(change, anchor) => {
@@ -183,51 +227,13 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
             setTarget({ anchor, ids: change.evidence_ids, calculation: binding.trace, localFormula: binding.localFormula });
           }}
           onSelect={(point, anchor) => inspect({ ...point, ref: { schema_version, chart_point_id: point.chart_point_id } }, anchor)} />)}
-    </section>}
-    {!!report.sections_full.length && <>
-      <div className="rr-tools rr-controls">
-        <h2>专业全文</h2>
-        <button aria-pressed={!professional} onClick={() => setProfessional(false)}>通俗</button>
-        <button aria-pressed={professional} onClick={() => setProfessional(true)}>专业</button>
-      </div>
-      <nav className="rr-tools" aria-label="报告目录">
-        {report.sections_full.map((section) => <button key={section.anchor} className="quiet"
-          onClick={() => document.getElementById("report-" + section.anchor)?.focus()}>{section.title}</button>)}
-      </nav>
-      {report.sections_full.map((section) => <section key={section.anchor}>
-        <h2 tabIndex={-1} id={"report-" + section.anchor}>{section.title}</h2>
-        {(professional ? section.professional_blocks : section.plain_blocks).map((claim) => {
-          const item = { ...claim, label: claim.text, ref: { schema_version, claim_id: claim.claim_id } as const };
-          return <div className="rr-claim" key={claim.claim_id}>
-            <p onMouseUp={() => { if (window.getSelection()?.toString().trim()) select(item); }}>
-              <button className="rr-category" aria-label={`选择${claims[claim.category]} · ${claim.text}`}
-                aria-pressed={selection?.ref.claim_id === claim.claim_id}
-                onClick={() => select(item)}>{claims[claim.category]}</button>{" "}
-              <button className="rr-sentence" onClick={(e) => {
-                if (window.getSelection()?.toString().trim()) select(item);
-                else inspect(item, e.currentTarget);
-              }}>{claim.text}</button>
-              {claim.evidence_ids?.map((id) => {
-                const source = finance?.sources.find(s => s.evidence_id === id);
-                const form = source && /\b10-[KQ](?:\/A)?\b/i.exec(source.title + " " + source.locator)?.[0];
-                const label = source?.kind === "official_filing" ? `SEC ${form ?? "申报"}` :
-                  source?.kind === "governed_web" ? "Web" : source?.title;
-                return <button key={id} className="rr-cite" title={source?.title}
-                  aria-label={`核查引用 ${label ? label + " · " : ""}${id}`}
-                  onClick={(e) => source && finance ? finance.openSource(id) : inspect(item, e.currentTarget, id)}>
-                  [{label ?? id}]
-                </button>;
-              })}
-            </p>
-            {claim.alternative_explanation && <p className="rr-meta">另一种解释 · {claim.alternative_explanation}</p>}
-          </div>;
-        })}
-      </section>)}
-    </>}
-    <Scores report={report} />
-    {!!report.gaps?.length && <section><h2>尚待核实</h2><ul>{report.gaps.map((gap, i) => <li key={i}>{explain(gap)}</li>)}</ul></section>}
-    <Methods items={report.methods_ledger} />
-    <section>
+    </details>}
+    <div className="rr-reader-column">
+      <Scores report={report} />
+      {!!report.gaps?.length && <section><h2>尚待核实</h2><ul>{report.gaps.map((gap, i) => <li key={i}>{explain(gap)}</li>)}</ul></section>}
+      <Methods items={report.methods_ledger} />
+    </div>
+    <section className="rr-reader-column">
       <h2>下一步验证</h2>
       <p>{summary.next_step}</p>
       <button onClick={() => onTrack(selection?.label ?? summary.next_step, selection?.ref)}>跟踪这一判断</button>

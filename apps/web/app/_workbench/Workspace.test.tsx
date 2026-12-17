@@ -31,9 +31,10 @@ class Stream {
   }
 }
 
-async function mount(status = "running", asOf = date) {
+async function mount(status = "running", asOf = date, published = false) {
   let snapshot = {
     session_id: "study", request: { question, subjects: [subject], depth: "standard", source_policy: "official_disclosures_only" },
+    latest_report_version: published ? 2 : null,
     execution_status: status, completeness_status: "pending", data_authenticity: "synthetic_demo",
     model_mode: "offline_deterministic", directive_version: 3, last_seq: 0, created_at: date,
     as_of: asOf, in_flight_count: 2,
@@ -46,6 +47,14 @@ async function mount(status = "running", asOf = date) {
   const reply = (data: unknown) => Response.json({ data });
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === base) return reply(snapshot);
+    if (published && url === base + "/results/2") return reply({
+      schema_version: "3.0", session_id: "study", version: 2, title: "现金流分析", scope: "合并",
+      as_of: date, subjects: [subject], data_authenticity: "synthetic_demo", model_mode: "offline_deterministic",
+      completeness_status: "partial", calculations: [], methods_ledger: [], charts_3m: [], sections_full: [],
+      quality_dimensions: [], total_score: null,
+      summary_30s: { headline: "现金流分析", core_answer: "收入增长", counter_evidence_or_gap: "回款风险",
+        next_step: "核实回款", metrics: [] },
+    });
     if (url.startsWith("/api/v3/instruments/resolve?")) return reply({ candidates: [peer] });
     if (url.startsWith(base + "/events?")) return reply({ items: [event(4), event(2), event(3), event(3)], has_more: false });
     if (url !== base + "/operations" || init?.method !== "POST") throw new Error("Unexpected request " + url);
@@ -131,6 +140,28 @@ it("previews locally, preserves both panes, and finalizes a partial result only 
   expect(results.scrollTop).toBe(408);
   expect(operations[0]?.operation).toBe("finish_with_current");
   expect(screen.queryByRole("button", { name: "取消研究" })).toBeNull();
+});
+
+it("keeps live controls until completion, then moves the archive and linked actions into a drawer", async () => {
+  const { onOpen } = await mount("running", date, true);
+  await screen.findByText("现金流分析");
+  expect(screen.getByLabelText("研究对话")).toBeVisible();
+  expect(screen.queryByText(/执行轨迹与追问/)).toBeNull();
+  click("以当前结果结束");
+  const trace = await screen.findByRole("button", { name: "执行轨迹与追问（3）" });
+  expect(screen.queryByLabelText("研究对话")).toBeNull();
+  expect(screen.getByLabelText("研究结果")).toHaveClass("wb-immersive");
+  fireEvent.click(trace);
+  const drawer = within(screen.getByRole("dialog", { name: "执行轨迹与追问" }));
+  expect(drawer.getByRole("progressbar", { name: "已用及预留预算" })).toBeTruthy();
+  expect(drawer.getByText(event(4).summary)).toBeVisible();
+  fireEvent.change(drawer.getByLabelText("查看报告版本"), { target: { value: "1" } });
+  expect(onOpen).toHaveBeenCalledWith("study", 1);
+  click("追问当前报告");
+  expect(screen.queryByLabelText("研究对话")).toBeNull();
+  await waitFor(() => expect(screen.getByLabelText("追问内容")).toHaveFocus());
+  click("新建范围/截点对比");
+  expect(screen.getByRole("dialog", { name: "预览范围变更" })).toBeVisible();
 });
 
 it("locks a cancelled session against a late running snapshot", async () => {

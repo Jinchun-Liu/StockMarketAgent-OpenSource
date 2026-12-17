@@ -5,7 +5,7 @@ import { SourceTable } from "./ReaderValues";
 import { Pending, sessions, stamp, useResource, type Schema } from "./shared";
 import { Button, Separator, Sheet } from "./ui";
 
-function citationUrl(value: string | null): string | null {
+export function citationUrl(value: string | null): string | null {
   if (!value || !/^https:\/\//i.test(value)) return null;
   try {
     const url = new URL(value);

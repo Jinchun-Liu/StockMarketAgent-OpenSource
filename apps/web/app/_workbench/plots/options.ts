@@ -147,17 +147,24 @@ export function optionsFor(input: Series[], colors: Palette, tree = false): ECha
   if (lines.some(s=>unique(s.points.map(key)).length!==s.points.length)) return "期间与分组重复，请逐行核对原表";
   const periods=unique(rows.map(r=>key(r.point)));
   if (periods.every(p=>/^\d{4}-\d{2}-\d{2}$/.test(p))) periods.sort();
-  const units=unique(input.map(s=>s.unit));
+  const valuation = input.every(s=>s.panel_id==="valuation" && ["pe_ttm","ps_ttm"].includes(s.metric_id));
+  const measure = (s:Series) => valuation ? s.label+" ("+s.unit+")" : s.unit;
+  const units=unique(input.map(measure));
   if (units.length>2) return "涉及多个不同量纲，请按单位核对原表";
   const zoom=periods.length>16;
   const fiscal = first.window==="fy" && periods.every(p=>/^\d{4}-\d\d-\d\d\/\d{4}-\d\d-\d\d$/.test(p));
   const axisPeriods = fiscal ? periods.map(p=>"FY"+p.slice(11,15)) : periods;
   return {...base,xAxis:category(axisPeriods),yAxis:units.map(name=>({...value,name})),
+    ...(zoom && {tooltip:{...base.tooltip,trigger:"axis",formatter:(items:{data?:Datum}[])=>
+      items.map(item=>item.data?.tip).filter(Boolean).join("\n")}}),
     ...(zoom && {dataZoom:[{type:"inside"},{type:"slider",height:17,bottom:2,showDetail:false}]}),
     series:lines.map(s=>{
       const points = new Map(s.points.map(point=>[key(point),point]));
+      const median = s.median && numberOf(s.median);
       return {type:["bar","histogram"].includes(s.plot) ? "bar" : "line",
-        name:s.label + (s.role==="yoy" ? "同比" : s.role==="delta_pp" ? "变动" : ""), yAxisIndex:units.indexOf(s.unit), connectNulls:false, barMaxWidth:36,
+        ...(median!=null && {markLine:{silent:true,symbol:"none",lineStyle:{type:"dashed"},
+          label:{show:false},data:[{yAxis:median}]}}),
+        name:s.label + (s.role==="yoy" ? "同比" : s.role==="delta_pp" ? "变动" : ""), yAxisIndex:units.indexOf(measure(s)), connectNulls:false, barMaxWidth:36,
         ...(s.plot==="histogram" && {barCategoryGap:"0%"}), ...(s.plot==="area" && {areaStyle:{opacity:0.16}}),
         data:periods.map(period=>{const point=points.get(period);return point ? datum({series:s,point}) : null;})};
     })};

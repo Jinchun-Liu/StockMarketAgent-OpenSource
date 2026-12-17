@@ -369,6 +369,49 @@
   color: var(--muted);
   margin-bottom: 6px;
 }
+.wb-report-actions {
+  justify-content: flex-end;
+  max-width: 1080px;
+  margin: 0 auto 16px;
+}
+.wb .wb-report-actions button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+.wb dialog:has(.wb-trace) {
+  width: min(100%, 490px);
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  overscroll-behavior: contain;
+}
+.wb-trace label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wb-trace .wb-dialogue {
+  padding: 18px 0;
+  border: 0;
+  overflow: visible;
+}
+.wb-trace details p {
+  padding: 8px 0 8px 16px;
+  border-left: 2px solid var(--line);
+  margin: 0;
+}
+.wb-trace summary {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.wb-page.wb-immersive {
+  width: min(100% - 32px, 1080px);
+  padding-top: 24px;
+}
 .wb-study {
   height: calc(100dvh - 72px);
   display: grid;
@@ -533,6 +576,8 @@
   margin: 18mm;
 }
 @media print {
+  .wb-report-actions,
+  .wb dialog:has(.wb-trace) { display: none !important; }
   .wb .wb-login,
   .wb dialog:has(.wb-key-admin),
   .wb .wb-key-admin,
