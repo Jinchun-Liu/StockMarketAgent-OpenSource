@@ -92,6 +92,8 @@ def batches(
     overhead: int = 0,
     stat_count: int = 0,
     optional_refs: Iterable[str] = (),
+    source_limit: int = _MAX_SOURCES,
+    point_limit: int = 1024,
 ) -> Iterator[tuple[list[f.MetricSeriesV3], list[f.AnalysisSourceV3]]]:
     """Pack whole series when possible, reserving space for metadata and a cursor."""
     pending = deque(series)
@@ -106,7 +108,7 @@ def batches(
         return len(sources[ref].model_dump_json().encode()) + 1
 
     for ref in dict.fromkeys(refs):
-        if len(ids) >= _MAX_SOURCES or size + cost(ref) >= 1_000_000:
+        if len(ids) >= source_limit or size + cost(ref) >= 1_000_000:
             yield [], [sources[k] for k in ids]
             ids = {}
             size = overhead + 2048
@@ -122,8 +124,8 @@ def batches(
             len(data) < 48
             and coord not in coords
             and len(periods | times) <= 256
-            and count + len(s.points) <= 1024
-            and len(ids) + len(new) <= _MAX_SOURCES
+            and count + len(s.points) <= point_limit
+            and len(ids) + len(new) <= source_limit
             and size + extra < 1_000_000
         ):
             data.append(s)
@@ -145,7 +147,7 @@ def batches(
                 pending.appendleft(s.model_copy(update={"points": part}))
     # Optional sources may fill remaining space, never force another page.
     for ref in optional_refs:
-        if len(ids) >= _MAX_SOURCES:
+        if len(ids) >= source_limit:
             break
         if ref in ids:
             continue

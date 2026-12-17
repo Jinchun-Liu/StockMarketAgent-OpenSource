@@ -915,7 +915,9 @@ async def test_worker_freezes_sec_and_web_before_live_synthesis(repo, monkeypatc
     )
     monkeypatch.setattr(v3_worker, "_planner", AsyncMock(return_value=adapter))
     await v3_worker._investigate(repo, lease)
-    assert len(turns) == 2 and "max_tool_calls" not in turns[1]
+    assert len(turns) == 5 and "max_tool_calls" not in turns[-1]
+    assert all(body["max_tool_calls"] == 3 for body in turns[:-1])
+    assert adapter.web_search_calls == 4
     service = Workbench(repo.engine)
     report = await service._report(req.principal, sid, 1)
     assert report.summary_30s.core_answer == "增长取决于订单兑现。"

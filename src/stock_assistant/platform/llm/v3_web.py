@@ -55,6 +55,7 @@ class Citation:
     number: int
     start: int
     end: int
+    excerpt: str = ""
 
     @property
     def id(self) -> UUID:

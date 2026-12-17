@@ -443,7 +443,7 @@ async def test_native_search_policy_budget_and_metadata():
 
     def handler(request):
         payload = json.loads(request.content)
-        assert payload["max_tool_calls"] == 2 and payload["tools"] == [{"type": "web_search"}]
+        assert payload["max_tool_calls"] == 3 and payload["tools"] == [{"type": "web_search"}]
         urls = [
             "https://www.reuters.com/a?utm_source=test",
             "https://127.0.0.1/",
@@ -481,7 +481,8 @@ async def test_native_search_policy_budget_and_metadata():
     rows = await adapter.collect_web(runtime, monotonic() + 10)
     assert len(rows) == 1 and rows[0].url == "https://www.reuters.com/a"
     assert not await adapter.collect_web(runtime, monotonic() + 10)
-    assert len(events) == 2
+    assert adapter.web_search_calls == 8 and adapter.rounds == 4
+    assert len(events) == 8
 
 
 def test_sec_comparable_periods_and_mixed_live_claims():

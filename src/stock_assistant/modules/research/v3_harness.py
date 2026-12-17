@@ -10,6 +10,8 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from stock_assistant.contracts import research_v3 as v
+from stock_assistant.contracts.finance_v3 import PriceBarV3
+from stock_assistant.modules.research.finance_math import Fact
 from stock_assistant.modules.research.v3_catalog import methods as method_catalog
 from stock_assistant.modules.research.v3_evidence import validate_bindings
 from stock_assistant.modules.research.v3_harness_finance import attach_finance
@@ -312,6 +314,8 @@ async def run_research(
     strategy: str = "dynamic",
     market_reader: MarketReader | None = None,
     finance_evidence: list[v.EvidenceDrilldownV3] | None = None,
+    finance_bars: list[PriceBarV3] | None = None,
+    finance_facts: list[Fact] | None = None,
     finance_gaps: list[str] | None = None,
 ) -> HarnessResult:
     runtime = Runtime(
@@ -320,8 +324,8 @@ async def run_research(
     planner = adapter or OfflineDeterministicResponsesAdapter(strategy)
     draft = None
     await runtime.refresh()
-    if finance_evidence:
-        attach_finance(runtime, finance_evidence)
+    if finance_evidence or finance_bars:
+        attach_finance(runtime, finance_evidence or [], bars=finance_bars, facts=finance_facts)
     runtime.gaps.extend(finance_gaps or [])
     if checkpoint:
         await _restore(runtime, checkpoint)

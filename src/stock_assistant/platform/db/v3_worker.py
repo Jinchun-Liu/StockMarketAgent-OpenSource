@@ -105,6 +105,8 @@ async def _planner(
     if lease.checkpoint.get("price_table_version") != rates.version:
         raise ValueError("run price table unavailable")
     warned = False
+    active: set[str] = set()
+    progress = asyncio.Lock()
 
     async def reserve(amount: Decimal) -> str:
         nonlocal warned
@@ -114,29 +116,40 @@ async def _planner(
             return ""
         try:
             usage = await repo.budget(lease.principal.actor_id, session.session_id)
-            if usage.warning_80pct and not warned:
+            async with progress:
+                if usage.warning_80pct and not warned:
+                    await repo.checkpoint(
+                        lease, {}, "budget_warning", "预算使用已达八成。包含在途额度。"
+                    )
+                    warned = True
+                active.add(key)
                 await repo.checkpoint(
-                    lease, {}, "budget_warning", "预算使用已达八成。包含在途额度。"
+                    lease, {"in_flight_count": len(active)}, "tool_started", "正在请求模型。"
                 )
-                warned = True
-            await repo.checkpoint(lease, {"in_flight_count": 1}, "tool_started", "正在请求模型。")
         except BaseException:
+            active.discard(key)
             await repo.settle_budget(lease, key, Decimal(0))
             raise
         return key
 
     async def settle(key: str, amount: Decimal) -> None:
         await repo.settle_budget(lease, key, amount)
-        await repo.checkpoint(lease, {"in_flight_count": 0}, "status_changed", "模型调用已结算。")
+        async with progress:
+            active.discard(key)
+            await repo.checkpoint(
+                lease, {"in_flight_count": len(active)}, "status_changed", "模型调用已结算。"
+            )
 
     async def hold(key: str) -> None:
         await repo.hold_ambiguous_budget(lease, key)
-        await repo.checkpoint(
-            lease,
-            {"in_flight_count": 0},
-            "budget_warning",
-            "计费状态待核对。已保留额度并停止自动重试。",
-        )
+        async with progress:
+            active.discard(key)
+            await repo.checkpoint(
+                lease,
+                {"in_flight_count": len(active)},
+                "budget_warning",
+                "计费状态待核对。已保留额度并停止自动重试。",
+            )
 
     return OpenAIResponsesAdapter(
         api_key=SecretStr(settings.api_key.get_secret_value().strip()),
@@ -173,9 +186,9 @@ async def _research(repo: PostgresResearchV3, lease: Lease) -> None:
     from stock_assistant.modules.research.finance_math import Fact
     from stock_assistant.modules.research.v3_harness_finance import attach_finance, finance_evidence
     from stock_assistant.modules.research.v3_harness_runtime import Runtime
-    from stock_assistant.platform.db.v3_acquisition import freeze
+    from stock_assistant.platform.db import v3_eod
+    from stock_assistant.platform.db.v3_acquisition import SearchResult, freeze
     from stock_assistant.platform.llm.openai_responses import ProviderFailure
-    from stock_assistant.platform.llm.v3_web import Citation
 
     session = lease.session
     owner = lease.principal.actor_id
@@ -220,9 +233,12 @@ async def _research(repo: PostgresResearchV3, lease: Lease) -> None:
         OfflineDeterministicResponsesAdapter() if finish else await _planner(repo, lease, initial)
     )
 
-    async def search(acquired: list[Fact]) -> list[Citation]:
+    collection_seconds = min(95, max(0, limit - elapsed()))
+    search_deadline = monotonic() + collection_seconds - 2
+
+    async def search(acquired: list[Fact]) -> SearchResult:
         if not isinstance(planner, OpenAIResponsesAdapter) or elapsed() >= limit:
-            return []
+            return SearchResult([], 0, [])
 
         async def refresh() -> v.V3PermissionSet:
             await repo.validate(lease)
@@ -231,20 +247,28 @@ async def _research(repo: PostgresResearchV3, lease: Lease) -> None:
         runtime = Runtime(session.request, initial, [], refresh, None, None, ())
         attach_finance(runtime, finance_evidence(acquired, runtime.now))
         try:
-            return await planner.collect_web(
-                runtime, monotonic() + min(limit - elapsed(), planner.timeout)
+            citations = await planner.collect_web(
+                runtime, min(search_deadline, monotonic() + planner.timeout)
             )
         except (ProviderFailure, PermissionError, TimeoutError):
-            return []
+            citations = []
+        return SearchResult(citations, planner.web_search_calls, planner.web_gaps)
 
     lease, facts, finance_gaps, web = await freeze(
         repo.engine,
         lease,
         search if isinstance(planner, OpenAIResponsesAdapter) else None,
-        0 if finish else limit - elapsed(),
+        0 if finish else collection_seconds,
     )
     session = lease.session
     request = session.request.model_copy(update={"as_of": session.as_of})
+    subject = v3_eod.subject_for(request, initial)
+    if subject:
+        async with repo.engine.connect() as db:
+            bars = await v3_eod.sealed(db, lease, session.as_of)
+    else:
+        bars = []
+    financial_rows = finance_evidence(facts, session.as_of)
     materials = []
     if request.material_refs and "material-reader" in initial.enabled_plugin_ids:
         from stock_assistant.platform.db.v3_inputs import load_materials
@@ -305,7 +329,9 @@ async def _research(repo: PostgresResearchV3, lease: Lease) -> None:
             session_id=session.session_id,
             version=(session.latest_report_version or 0) + 1,
             materials=materials,
-            finance_evidence=finance_evidence(facts, session.as_of) + web,
+            finance_evidence=financial_rows + web,
+            finance_bars=bars,
+            finance_facts=facts,
             finance_gaps=finance_gaps,
             checkpoint=snapshot,
             market_reader=lambda subject, at: read_post_close(repo.engine, owner, subject, at),

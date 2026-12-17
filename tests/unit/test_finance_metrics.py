@@ -300,7 +300,7 @@ def test_sec_capex_priority_and_overview_axes():
     from stock_assistant.platform.sources import sec_edgar as sec
 
     issuer = sec.resolve_issuer("NVDA", _NOW)
-    assert issuer and sec.PARSER == "sec.v3"
+    assert issuer and sec.PARSER == "sec.v4"
     acc = "0001045810-25-000003"
     index = {acc: dict(form="10-K", filingDate="2025-02-20", primaryDocument="report.htm")}
     tags = [

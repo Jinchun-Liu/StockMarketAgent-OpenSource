@@ -13,6 +13,7 @@ from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research.v3_corpus import SyntheticDisclosureV3, load_disclosures
 from stock_assistant.modules.research.v3_directive import project_preview, resolve_directive
 from stock_assistant.modules.research.v3_tools import character_vector, drilldown
+from stock_assistant.platform.db import v3_eod
 from stock_assistant.platform.db.v3_access import current, require, session_access
 from stock_assistant.platform.db.v3_transactions import (
     VISIBLE_HYPOTHESIS,
@@ -608,6 +609,7 @@ class AssetRepository:
                 AND payload_json->>'class'='TranscriptionResultV3'
                 AND created_at<=now()-interval '168 hours' RETURNING message_id""",
             )
+            await v3_eod.purge_orphans(db)
             return len(pending) + len(removed) + len(restored) + len(transcripts)
 
     async def replay_tombstones(self) -> int:

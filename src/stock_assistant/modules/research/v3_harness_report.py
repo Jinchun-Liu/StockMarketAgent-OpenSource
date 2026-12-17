@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 from stock_assistant.contracts import research_v3 as v
+from stock_assistant.modules.research.finance_metrics import fiscal_span
 from stock_assistant.modules.research.v3_evidence import resolve_leaves
 from stock_assistant.modules.research.v3_harness_methods import CASH, PEER, READ, REVISION
 from stock_assistant.modules.research.v3_harness_runtime import (
@@ -166,13 +169,46 @@ def highlights(r: Runtime, prefix: str) -> tuple[str, list[str]]:
     return claim(r, selected).text, [selected]
 
 
+def _history_points(r: Runtime) -> list[v.ChartDataPointV3]:
+    """Prefer a complete recent series without mixing FY, quarters or currencies."""
+    if not r.subjects:
+        return []
+    groups: dict[tuple[str, int, str, str], dict[str, str]] = defaultdict(dict)
+    labels = [
+        f"{r.subjects[0]} {name}" for name in ("营业收入", "净利润", "毛利率", "简化自由现金流")
+    ]
+    for ref, label in r.labels.items():
+        period = r.periods[ref]
+        if label not in labels or "至" not in period or period.startswith("TTM"):
+            continue
+        start, end = period.split("至")
+        span = fiscal_span(date.fromisoformat(start), date.fromisoformat(end))
+        if span not in (1, 4):
+            continue
+        source = r.evidence[operands(r, ref)[0]]
+        if not source.evidence_id.startswith("sec:"):
+            continue
+        basis = source.section_path[5] if len(source.section_path) > 5 else ""
+        groups[label, span, r.units[ref], basis][end] = ref
+    if not groups:
+        return []
+    best = max(groups, key=lambda k: (min(len(groups[k]), 8), -labels.index(k[0]), k[1]))
+    return [point(r, ref) for _, ref in sorted(groups[best].items())[-8:]]
+
+
 def publish(
     r: Runtime, session_id: UUID, version: int, model_id: str, mode: str, draft: ReportDraft | None
 ) -> v.ReportVersionV3:
     docs = r.read_docs
     prefix = docs[0].document_id + ":" if docs else ""
     answer, keys = highlights(r, prefix)
-    blocks = [claim(r, key) for key in r.values]
+    # Preserve the tool fallback, without rendering hundreds of hidden
+    # dependencies and daily inputs as separate paragraphs.
+    blocks = (
+        [claim(r, key) for key in (finance_keys(r) or keys)]
+        if r.finance_context and not docs
+        else [claim(r, key) for key in r.values]
+    )
     live = LiveReport(r, draft) if mode == "live_astra" else None
     if live:
         keys = finance_keys(r) or keys
@@ -211,7 +247,9 @@ def publish(
         kind = "waterfall"
         points = [point(r, key) for key in bridge]
     elif keys:
-        points = [point(r, keys[0])]
+        if r.finance_context and not r.peers and not r.narrow_focus:
+            points = _history_points(r)
+        points = points or [point(r, keys[0])]
     if not points:
         points = [
             v.ChartDataPointV3(

@@ -389,6 +389,11 @@ class Runtime:
     def in_scope(self) -> bool:
         for ref in self.evidence:
             if (
+                ref.startswith("bar:")
+                and "financials-market" not in self.permissions.enabled_plugin_ids
+            ):
+                return False
+            if (
                 ref.startswith("sec:")
                 and "filings-disclosures" not in self.permissions.enabled_plugin_ids
             ):

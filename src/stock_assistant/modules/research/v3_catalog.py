@@ -305,6 +305,15 @@ _BASELINES = {
     "XNAS:META": (2012, 5, 18),
     "XNAS:TSLA": (2010, 6, 29),
     "XNAS:AVGO": (2009, 8, 6),
+    "XNYS:BABA": (2014, 9, 19),
+    "XNAS:PDD": (2018, 7, 26),
+    "XNAS:NFLX": (2002, 5, 23),
+    "XNYS:CRM": (2004, 6, 23),
+    "XNAS:PLTR": (2024, 11, 26),
+    "XNAS:ARM": (2023, 9, 14),
+    "XNAS:JD": (2014, 5, 22),
+    "XNAS:BIDU": (2005, 8, 5),
+    "XNAS:NTES": (2000, 6, 30),
 }
 
 SEEDS = tuple(
@@ -322,6 +331,20 @@ SEEDS = tuple(
         ("XNAS:AVGO", "0001730168", ("博通", "Broadcom")),
         ("XNYS:ORCL", "0001341439", ("甲骨文", "Oracle")),
         ("XNYS:TSM", "0001046179", ("台积电", "Taiwan Semiconductor Manufacturing", "TSM ADR")),
+        ("XNYS:BABA", "0001577552", ("阿里巴巴", "Alibaba")),
+        ("XNAS:PDD", "0001737806", ("拼多多", "Pinduoduo", "PDD Holdings")),
+        ("XNAS:NFLX", "0001065280", ("奈飞", "网飞", "Netflix")),
+        ("XNYS:CRM", "0001108524", ("赛富时", "Salesforce")),
+        ("XNAS:PLTR", "0001321655", ("帕兰蒂尔", "Palantir")),
+        ("XNAS:ARM", "0001973239", ("安谋", "Arm Holdings")),
+        ("XNAS:ASML", "0000937966", ("阿斯麦", "ASML Holding")),
+        ("XNAS:MU", "0000723125", ("美光", "Micron Technology")),
+        ("XNAS:QCOM", "0000804328", ("高通", "Qualcomm")),
+        ("XNAS:JD", "0001549802", ("京东", "JD.com")),
+        ("XNAS:BIDU", "0001329099", ("百度", "Baidu")),
+        ("XNAS:NTES", "0001110646", ("网易", "NetEase")),
+        ("XNYS:LLY", "0000059478", ("礼来", "Eli Lilly")),
+        ("XNYS:JPM", "0000019617", ("摩根大通", "JPMorgan Chase", "JP Morgan")),
     ]
 )
 

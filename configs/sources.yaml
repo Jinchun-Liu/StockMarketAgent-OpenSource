@@ -627,6 +627,38 @@ sources:
       permitted_operations: [fetch, retain, display, non_display, summary, ai_use]
       permitted_uses: [noncommercial_private_research_preview]
 
+  - id: us-eod-market
+    name: Stooq and Yahoo Finance US daily market data
+    tier: development_only
+    authority: 0.35
+    enabled: true
+    capabilities: [daily_quotes]
+    dev_live:
+      capability: research.us_eod_market
+      provider: us-eod-market
+      access_channel: official_http
+      runtime_mode: dev_live
+      release_tier: dev_only
+      rights_status: unverified
+      adapter_name: us_eod_market
+      canonical_url: https://stooq.com/
+      allowed_hosts: [stooq.com, query1.finance.yahoo.com]
+    data_rights:
+      owner: Stooq and Yahoo Finance
+      official_url: https://stooq.com/
+      access_method: private_research_api
+      license_id: pending-r7-review
+      expiry: null
+      quota: bounded
+      cache_allowed: allowlisted_structured_fields_only
+      fulltext_allowed: false
+      embedding_allowed: false
+      training_allowed: false
+      redistribution_allowed: false
+      retention_days: 30
+      permitted_operations: [fetch, retain, display, non_display, summary, ai_use]
+      permitted_uses: [noncommercial_private_research_preview]
+
   - id: governed-web
     name: Responses Web Search
     tier: development_only

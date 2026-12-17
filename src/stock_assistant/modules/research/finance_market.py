@@ -5,9 +5,11 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right, insort
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, localcontext
 from itertools import groupby, pairwise
+from statistics import median
 from zoneinfo import ZoneInfo
 
 from stock_assistant.contracts.finance_v3 import MetricSeriesV3, PriceBarV3, WindowV3
@@ -22,8 +24,19 @@ from stock_assistant.modules.research.finance_math import (
     leaf,
     point,
 )
+from stock_assistant.modules.research.finance_metrics import _periods, _Value, fiscal_span
 
 _COLUMNS = ("open", "high", "low", "close", "volume")
+_NEW_YORK = ZoneInfo("America/New_York")
+_VALUATION = {
+    "market_cap": ("总市值", "百万USD"),
+    "pe_ttm": ("市盈率(PE-TTM)", "倍"),
+    "ps_ttm": ("市销率(PS-TTM)", "倍"),
+    "pe_percentile_5y": ("PE-TTM历史分位", "%"),
+    "ps_percentile_5y": ("PS-TTM历史分位", "%"),
+    "pe_median_5y": ("PE-TTM历史中位数", "倍"),
+    "ps_median_5y": ("PS-TTM历史中位数", "倍"),
+}
 _RISK = {
     "simple_return": "简单收益率",
     "log_return": "对数收益率",
@@ -194,6 +207,9 @@ def _sessions(subject: str, timezone: str, bars: list[PriceBarV3]) -> set[date] 
     calendar = exchange_calendars.get_calendar(exchange)
     first = min(b.day for b in bars)
     last = max(b.day for b in bars)
+    # Include the expected sessions outside a truncated first/last trading week.
+    first -= timedelta(days=first.weekday())
+    last += timedelta(days=max(0, 4 - last.weekday()))
     if first < calendar.first_session.date() or last > calendar.last_session.date():
         return None
     return {session.date() for session in calendar.sessions_in_range(first, last)}
@@ -222,11 +238,14 @@ def market(
     events: dict[str, datetime] | None = None,
     calendar: set[date] | None = None,
     breaks: set[date] | None = None,
+    facts: Sequence[Fact] = (),
 ) -> tuple[list[PriceBarV3], list[MetricSeriesV3], list[str]]:
     """One already-authorized source, with optional exchange calendar and raw split breaks."""
     if window not in (WindowV3.DAY, WindowV3.WEEK):
         raise ValueError("invalid market window")
     gaps: set[str] = set()
+    if calendar is None and window == WindowV3.WEEK and subject.startswith(("XNAS:", "XNYS:")):
+        calendar = _sessions(subject, timezone, bars)
     with localcontext(FINANCE_CONTEXT):
         candles = _timeline(
             subject,
@@ -247,6 +266,8 @@ def market(
         series = _indicators(
             subject, candles, window, traces, currency, calendar, breaks or set(), gaps
         )
+        if facts and currency == "USD" and subject.startswith(("XNAS:", "XNYS:")):
+            series.extend(valuations(subject, candles, window, traces, facts))
         return candles, series, sorted(gaps)
 
 
@@ -261,6 +282,25 @@ def _indicators(
     gaps: set[str],
 ) -> list[MetricSeriesV3]:
     annual = 252 if window == WindowV3.DAY else 52
+    us = currency == "USD" and subject.startswith(("XNAS:", "XNYS:"))
+    averages = (20, 50, 60, 200) if us else (5, 20, 50, 60, 200)
+    labels = {f"ma{n}": f"{n}期均线" for n in averages}
+    leaves: dict[date, ChartDataPointV3] = {}
+    metadata: dict[str, tuple[str, str, str, str]] = {}
+    for name in (*labels, *_RISK):
+        if name in labels:
+            metadata[name] = (
+                "moving_averages" if us else "market_ma",
+                labels[name],
+                currency,
+                "overlay" if us else name,
+            )
+        elif not us:
+            metadata[name] = ("market_risk", _RISK[name], "%", "value")
+        elif name in {"drawdown", "volatility"}:
+            metadata[name] = ("risk", _RISK[name], "%", "value")
+        elif name != "log_return":
+            metadata[name] = ("market_summary", _RISK[name], "%", "summary")
     series: dict[str, list[ChartDataPointV3]] = defaultdict(list)
     history: list[Fact] = []
     distribution: list[Decimal] = []
@@ -288,7 +328,8 @@ def _indicators(
                 values["simple_return"] = ((ratio - 1) * 100, [current, history[-1]], "(x/y-1)*100")
                 values["log_return"] = (ratio.ln() * 100, [current, history[-1]], "ln(x/y)*100")
             history.append(current)
-            for n in (5, 20, 60):
+            leaves[day] = leaf(current, len(leaves))
+            for n in averages:
                 if len(history) >= n:
                     sample = history[-n:]
                     mean = sum((f.value for f in sample), Decimal(0)) / n
@@ -332,31 +373,43 @@ def _indicators(
                     f"ordered close range {history[0].end}..{day} "
                     f"100*({left}+0.5*{right - left})/{len(distribution)}",
                 )
-        for name in ("ma5", "ma20", "ma60", *_RISK):
-            ma = name.startswith("ma") and name[2:].isdigit()
+        for name, (panel, label, unit, role) in metadata.items():
+            if role == "summary" and day != candles[-1].day:
+                continue
             item = values.get(name)
-            series[name].append(
-                point(
-                    traces,
-                    subject=subject,
-                    window=window,
-                    panel="market_ma" if ma else "market_risk",
-                    metric=name,
-                    label=_RISK.get(name, name.upper()),
-                    unit=currency if ma else "%",
-                    period=day.isoformat(),
-                    role=name if ma else "value",
-                    value=display(item[0]) if item else None,
-                    facts=item[1] if item else (),
-                    formula=f"{name}@1 {item[2]}" if item else "",
-                    reason="incomplete_week" if candle.incomplete else "insufficient_samples",
-                )
+            inputs = item[1] if item else ()
+            formula = f"{name}@1 {item[2]}" if item else ""
+            # Only the endpoints travel on the overview page. Keep every ordered
+            # close in the trace and reuse the same leaf across overlapping windows.
+            compact = len(inputs) > 2 and (name in labels or name == "volatility")
+            if compact:
+                sequence = [leaves[f.end] for f in inputs]
+                formula += " inputs=" + key(*(p.chart_point_id for p in sequence))
+            result = point(
+                traces,
+                subject=subject,
+                window=window,
+                panel=panel,
+                metric=name,
+                label=label,
+                unit=unit,
+                period=day.isoformat(),
+                role=role,
+                value=display(item[0]) if item else None,
+                facts=[inputs[0], inputs[-1]] if compact else inputs,
+                formula=formula,
+                reason="incomplete_week" if candle.incomplete else "insufficient_samples",
             )
+            if compact and result.calculation_id:
+                ref = result.calculation_id
+                traces[ref] = Trace(traces[ref].formula, sequence)
+                result = result.model_copy(update={"known_at": max(f.known_at for f in inputs)})
+            series[name].append(result)
     if not any(p.value is not None for p in series["percentile"]):
         gaps.add("insufficient_samples percentile")
     results: list[MetricSeriesV3] = []
     for name, points in series.items():
-        ma = name.startswith("ma") and name[2:].isdigit()
+        panel, label, unit, role = metadata[name]
         for i in range(0, len(points), 256):
             results.append(
                 MetricSeriesV3(
@@ -364,12 +417,225 @@ def _indicators(
                     subject_ref=subject,
                     window=window,
                     points=points[i : i + 256],
-                    panel_id="market_ma" if ma else "market_risk",
+                    panel_id=panel,
                     metric_id=name,
-                    label=_RISK.get(name, name.upper()),
-                    unit=currency if ma else "%",
-                    plot="ma" if ma else "area" if name == "drawdown" else "line",
-                    role=name if ma else "value",
+                    label=label,
+                    unit=unit,
+                    plot="ma"
+                    if name in labels
+                    else "table"
+                    if role == "summary"
+                    else "area"
+                    if name == "drawdown"
+                    else "line",
+                    role=role,
+                )
+            )
+    return results
+
+
+@dataclass(frozen=True, slots=True)
+class Valuation:
+    day: date
+    amount: Decimal | None
+    leaves: tuple[Fact, ...]
+    formula: str
+    reason: str = "source_unavailable"
+
+
+def _financials(visible: list[Fact]) -> tuple[Fact | None, dict[str, _Value]]:
+    """Select reported shares and contiguous trailing flows, never mixing taxonomies."""
+    shares: list[Fact] = []
+    flows: dict[str, list[Fact]] = defaultdict(list)
+    for fact in visible:
+        if fact.unit == "shares":
+            shares.append(fact)
+        else:
+            flows[fact.basis].append(fact)
+    share = None
+    for metric in ("diluted_shares", "common_shares"):
+        candidates = [f for f in shares if f.metric_id == metric]
+        if not candidates:
+            continue
+        latest_share = max(candidates, key=lambda f: (f.end, f.start or date.min, f.known_at))
+        # An evidence hash cannot decide between conflicting, equally current filings.
+        if latest_share.value > 0 and all(
+            f.value == latest_share.value
+            for f in candidates
+            if (f.start, f.end, f.known_at)
+            == (latest_share.start, latest_share.end, latest_share.known_at)
+        ):
+            share = latest_share
+            break
+    periods = [
+        (end, row)
+        for group in flows.values()
+        for (_, end), row in _periods(group, WindowV3.TTM, set()).items()
+    ]
+    latest: dict[str, _Value] = {}
+    for _, row in sorted(periods, key=lambda pair: pair[0]):
+        for name in ("net_income", "revenue"):
+            if name in row:
+                latest[name] = row[name]
+    return share, latest
+
+
+def _visible_inputs(subject: str, facts: Sequence[Fact]) -> list[tuple[datetime, Fact]]:
+    ordered: list[tuple[datetime, Fact]] = []
+    for f in facts:
+        if f.subject_ref != subject:
+            continue
+        if f.metric_id in {"revenue", "net_income"}:
+            if f.unit != "USD" or not f.start:
+                continue
+        elif f.metric_id in {"diluted_shares", "common_shares"}:
+            if f.unit != "shares" or (f.start and not fiscal_span(f.start, f.end)):
+                continue
+        else:
+            continue
+        known = max(f.known_at, f.disclosed_at or f.known_at)
+        ordered.append((max(known, _close(f.end, _NEW_YORK)), replace(f, known_at=known)))
+    return sorted(ordered, key=lambda item: (item[0], item[1].evidence_id))
+
+
+def _summaries(series: dict[str, list[Valuation]], last: date, prefix: str) -> None:
+    # Feb 29 maps to Feb 28 in a non-leap comparison year.
+    cutoff = last.replace(
+        year=last.year - 5, day=28 if (last.month, last.day) == (2, 29) else last.day
+    )
+    sample: list[Decimal] = []
+    inputs: list[Fact] = []
+    previous: tuple[Fact, ...] = ()
+    for item in series[f"{prefix}_ttm"]:
+        if item.day < cutoff or item.amount is None or item.amount <= 0:
+            continue
+        sample.append(item.amount)
+        inputs.append(item.leaves[0])
+        # The first close of each new filing regime is followed by its complete
+        # ordered SEC operands. Later closes reuse them until they change.
+        if previous != item.leaves[1:]:
+            previous = item.leaves[1:]
+            inputs.extend(previous)
+    rank = middle = None
+    if sample:
+        latest = sample[-1]
+        sample.sort()
+        rank = (
+            Decimal(50) * (bisect_left(sample, latest) + bisect_right(sample, latest)) / len(sample)
+        )
+        middle = median(sample)
+    for metric, value, stat in (
+        ("percentile", rank, "100*(less+0.5*equal)/n vs latest valid"),
+        ("median", middle, "median"),
+    ):
+        formula = (
+            f"{prefix}_ttm@1 {stat} positive {cutoff}..{last} n={len(sample)};"
+            " close*shares/TTM; reuse subsequent SEC leaves until changed;"
+            " TTM=sum(4Q), Q=direct or adjacent YTD difference"
+        )
+        series[f"{prefix}_{metric}_5y"] = [
+            Valuation(last, value, tuple(inputs), formula, "insufficient_samples")
+        ]
+
+
+def valuation_values(
+    subject: str, candles: Sequence[PriceBarV3], facts: Sequence[Fact]
+) -> dict[str, list[Valuation]]:
+    """Unrounded USD multiples for both memo and chart, from the same closed bars."""
+    if not candles:
+        return {}
+    entries = _visible_inputs(subject, facts)
+    visible: list[Fact] = []
+    share = None
+    trailing: dict[str, _Value] = {}
+    series: dict[str, list[Valuation]] = defaultdict(list)
+    with localcontext(FINANCE_CONTEXT):
+        for bar in candles:
+            cutoff = _close(bar.day, _NEW_YORK)
+            n = len(visible)
+            while len(visible) < len(entries) and entries[len(visible)][0] <= cutoff:
+                visible.append(entries[len(visible)][1])
+            if n != len(visible):
+                share, trailing = _financials(visible)
+            close = _operand(subject, bar, "close", "USD")
+            cap = close.value * share.value if share and share.value > 0 else None
+            operands = (close, share) if share else (close,)
+            series["market_cap"].append(
+                Valuation(
+                    bar.day,
+                    cap / 1_000_000 if cap is not None else None,
+                    operands,
+                    "market_cap@1 close*shares/1000000",
+                )
+            )
+            for metric, name in (("pe_ttm", "net_income"), ("ps_ttm", "revenue")):
+                base = trailing.get(name)
+                value = cap / base.amount if cap is not None and base and base.amount > 0 else None
+                series[metric].append(
+                    Valuation(
+                        bar.day,
+                        value,
+                        operands + (base.leaves if base else ()),
+                        f"{metric}@1 close*shares/{base.expression if base else name}",
+                        "nonpositive_base" if base and base.amount <= 0 else "source_unavailable",
+                    )
+                )
+        for prefix in ("pe", "ps"):
+            _summaries(series, candles[-1].day, prefix)
+    return series
+
+
+def valuations(
+    subject: str,
+    candles: Sequence[PriceBarV3],
+    window: WindowV3,
+    traces: Traces,
+    facts: Sequence[Fact],
+) -> list[MetricSeriesV3]:
+    results: list[MetricSeriesV3] = []
+    for metric, values in valuation_values(subject, candles, facts).items():
+        summary = metric.endswith("_5y")
+        panel = "valuation_summary" if summary else "valuation"
+        role = "summary" if summary else "value"
+        label, unit = _VALUATION[metric]
+        points: list[ChartDataPointV3] = []
+        for v in values:
+            p = point(
+                traces,
+                subject=subject,
+                window=window,
+                panel=panel,
+                metric=metric,
+                role=role,
+                label=label,
+                unit=unit,
+                period=v.day.isoformat(),
+                value=display(v.amount) if v.amount is not None else None,
+                formula=v.formula,
+                facts=v.leaves,
+                reason=v.reason,
+            )
+            if summary and v.leaves:
+                # The full distribution is paginated by the trace endpoint.
+                p = p.model_copy(
+                    update={
+                        "evidence_ids": list(dict.fromkeys(f.evidence_id for f in v.leaves[-10:]))
+                    }
+                )
+            points.append(p)
+        for i in range(0, len(points), 256):
+            results.append(
+                MetricSeriesV3(
+                    schema_version="3.1",
+                    subject_ref=subject,
+                    window=window,
+                    panel_id=panel,
+                    metric_id=metric,
+                    label=label,
+                    unit=unit,
+                    plot="table" if summary else "line",
+                    role=role,
+                    points=points[i : i + 256],
                 )
             )
     return results

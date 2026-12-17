@@ -128,7 +128,10 @@ async def session_access(
         row = (
             await c.execute(
                 text("""
-                    SELECT permission_snapshot_json,request_json FROM v3_research_sessions s
+                    SELECT permission_snapshot_json,request_json,
+                    (SELECT source_plan_json->>'market_rights' FROM v3_finance_runs r
+                     WHERE r.owner_actor_id=s.owner_actor_id AND r.session_id=s.session_id)
+                    AS market_rights FROM v3_research_sessions s
                     WHERE owner_actor_id=:o AND session_id=:id AND deleted_at IS NULL AND
                     expires_at>now() AND NOT EXISTS(SELECT FROM v3_deletion_tombstones t WHERE
                     t.owner_actor_id=s.owner_actor_id AND t.resource_id=s.session_id)
@@ -144,6 +147,12 @@ async def session_access(
             principal.permissions,
         )
         req = v.ResearchRequestCreateV3.model_validate(row.request_json)
+        if row.market_rights:
+            from stock_assistant.platform.sources import us_eod_market
+
+            require(effective, "financials-market")
+            if row.market_rights != us_eod_market.rights_ref():
+                raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "Market rights changed")
         web_rights = await c.scalars(
             text("""SELECT DISTINCT rights_ref FROM v3_web_citations
                     WHERE owner_actor_id=:o AND session_id=:s"""),
@@ -176,9 +185,12 @@ async def session_access(
                     raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "WEB_DENIED")
         if req.source_policy == "custom" and "behavior-pressure" in req.allowed_sources:
             require(effective, "financials-market")
-        if req.source_policy != "attachments_only" and req.allowed_sources not in (
-            ["behavior-pressure"],
-            ["governed-web"],
-        ):
+        market_only = req.source_policy == "custom" and set(req.allowed_sources) <= {
+            "financials-market",
+            "us-eod-market",
+            "governed-web",
+            "behavior-pressure",
+        }
+        if req.source_policy != "attachments_only" and not market_only:
             require(effective, "filings-disclosures")
         return effective

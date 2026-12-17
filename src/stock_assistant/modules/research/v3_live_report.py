@@ -27,6 +27,7 @@ _BANNED = re.compile(
     re.I,
 )
 _PERIOD = re.compile(
+    r"(?<![\d.])(?:3M|[135]Y)(?![a-z\d])|"
     r"(?<![\d.$])(?:(?:\d{4}\s*年\s*)?\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"
     r"|(?:前|近|过去|未来|连续)\s*\d+\s*个?(?:月|季度|财季|年|财年|交易日)"
     r"|第\s*[1-4一二三四]\s*季(?:度)?|(?:10-[KQ]|8-K)|FY\s*\d{2,4}|[1-4]Q\s*\d{2,4}|Q[1-4]"
@@ -88,6 +89,8 @@ def _tokens(text: str) -> list[tuple[Decimal, str]]:
 
 
 def _matches(amount: Decimal, unit: str, actual: Decimal, source: str) -> bool:
+    if unit == "usd" and source == "美元":
+        unit = "美元"
     if unit and unit != source:
         if source not in ("百万美元", "百万元") or unit in ("%", "百分点", "倍"):
             return False
@@ -114,8 +117,25 @@ def _verify(
     calc = item.calculation_id
     alt = (item.alternative_explanation or "").strip()
     texts = [item.plain_text, item.professional_text, *([alt] if alt else [])]
+    # Expand a server-issued shorthand only for its own verified calculation.
+    # Hidden leaves are lineage, never an extra pool of numbers to match against.
+    compact = bool(
+        calc
+        and calc in r.traces
+        and "@" + calc in refs
+        and any(
+            row.get("citations") == "@" + calc
+            or any(value.endswith("|" + calc + "|@" + calc) for value in row.values())
+            for row in r.finance_context
+        )
+    )
+    if compact:
+        refs = [ref for ref in refs if ref != f"@{calc}"]
     if not all(map(_safe, texts)) or not set(refs) <= r.evidence.keys():
         return None
+    explicit = refs
+    if compact and calc:
+        refs = list(dict.fromkeys([*refs, *resolve_leaves(r.traces, [calc], r.evidence.keys())]))
     category = item.category
     if category in ("fact", "calculation", "inference") and not refs:
         return None
@@ -124,7 +144,9 @@ def _verify(
     web = any(ref.startswith("web:") for ref in refs)
     if web and category not in ("inference", "hypothesis"):
         return None
-    values = [(r.values[k], r.units[k]) for k in refs if k in r.values and not k.startswith("web:")]
+    values = [
+        (r.values[k], r.units[k]) for k in explicit if k in r.values and not k.startswith("web:")
+    ]
     if calc is not None:
         if calc not in r.traces or not set(
             resolve_leaves(r.traces, [calc], r.evidence.keys())
@@ -261,9 +283,9 @@ def finance_keys(r: Runtime) -> list[str]:
         if metric == "gross_margin":
             ratio = next(
                 (
-                    row["calculation_id"]
-                    for row in r.finance_context
-                    if row.get("label") == r.subjects[0] + " 毛利率"
+                    ref
+                    for ref in reversed(r.traces)
+                    if r.labels.get(ref) == r.subjects[0] + " 毛利率"
                 ),
                 None,
             )
@@ -295,14 +317,14 @@ def dimensions(r: Runtime) -> list[v.QualityDimensionScoreV3]:
                 unscored_reason="仅有事件线索或局部资料\uff0c缺少同口径财务序列。",
             )
         ]
-    rows = [
-        x
-        for x in r.finance_context
-        if x["kind"] == "calculation" and x["label"].startswith(r.subjects[0] + " ")
-    ]
+    rows = sorted(
+        (k for k in r.traces if r.labels.get(k, "").startswith(r.subjects[0] + " ")),
+        key=lambda k: r.periods[k].split("至")[-1],
+        reverse=True,
+    )
     changes: dict[str, dict[str, Decimal]] = {}
     for row in rows:
-        changes.setdefault(row["period"], {})[row.get("metric_id", "")] = Decimal(row["value"])
+        changes.setdefault(r.periods[row], {})[row.partition(":")[0]] = r.values[row]
     growth = next(
         (
             min(x["revenue_yoy"], x["net_income_yoy"])
@@ -315,9 +337,7 @@ def dimensions(r: Runtime) -> list[v.QualityDimensionScoreV3]:
         (abs(x["gross_margin_delta_pp"]) for x in changes.values() if "gross_margin_delta_pp" in x),
         None,
     )
-    conversion = next(
-        (Decimal(x["value"]) for x in rows if x["label"].endswith("盈利现金转化率")), None
-    )
+    conversion = next((r.values[x] for x in rows if r.labels[x].endswith("盈利现金转化率")), None)
 
     def dimension(name: str, score: Decimal | None, why: str) -> v.QualityDimensionScoreV3:
         return v.QualityDimensionScoreV3(
@@ -339,5 +359,11 @@ def dimensions(r: Runtime) -> list[v.QualityDimensionScoreV3]:
             "缺少同口径两期毛利和正营收。",
         ),
         dimension("盈利现金转化率(%)", conversion, "缺少同期间经营现金流或正净利润。"),
-        dimension("估值数据完备度", None, "缺少截点股价和同口径股本。"),
+        dimension(
+            "估值数据完备度",
+            None,
+            "仅展示可复算估值, 不对估值水平评分。"
+            if any(x.startswith("market_cap:") for x in rows)
+            else "缺少截点股价和同口径股本。",
+        ),
     ]

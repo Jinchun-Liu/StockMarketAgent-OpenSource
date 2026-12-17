@@ -1,10 +1,10 @@
-"""Acquire outside transactions, fence once, then replay only frozen SEC coordinates."""
+"""Acquire outside transactions, fence once, then replay frozen evidence."""
 
 import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -14,11 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from stock_assistant.common.time import utc_now
 from stock_assistant.contracts import research_v3 as v
+from stock_assistant.contracts.finance_v3 import PriceBarV3
 from stock_assistant.modules.research.finance_math import Fact, key
+from stock_assistant.platform.db import v3_eod
 from stock_assistant.platform.db.v3_access import session_access
 from stock_assistant.platform.db.v3_finance import check_binding
 from stock_assistant.platform.db.v3_transactions import Lease, fence, one, rows, write
 from stock_assistant.platform.llm.v3_web import Citation, permitted, rights_ref
+from stock_assistant.platform.sources import us_eod_market as eod
 from stock_assistant.platform.sources.sec_edgar import (
     FACTS,
     PARSER,
@@ -42,8 +45,15 @@ async def _visible_chunks(
         WHERE d.source_id='sec-edgar' AND d.rights_ref=:rights AND d.disclosed_at<=:at
         AND d.known_at<=:at AND c.location_json->>'end'<=:day
         AND c.location_json->>'subject_ref'=ANY(CAST(:subjects AS text[]))
+        AND (d.parser_version=:parser OR NOT EXISTS (
+            SELECT 1 FROM v3_canonical_disclosures newer
+            WHERE newer.source_id=d.source_id AND newer.document_key=d.document_key
+            AND newer.rights_ref=d.rights_ref AND newer.parser_version=:parser
+            AND newer.known_at<=:at AND newer.disclosed_at<=:at
+        ))
         GROUP BY 1""",
         subjects=subjects,
+        parser=PARSER,
         at=at,
         day=at.date().isoformat(),
         rights=rights,
@@ -88,8 +98,9 @@ async def start_finance(
     live: bool,
 ) -> None:
     owner = call.principal.actor_id
-    if call.lab_binding_id:
-        await check_binding(db, owner, call.lab_binding_id, body)
+    lab_prices = (
+        await check_binding(db, owner, call.lab_binding_id, body) if call.lab_binding_id else False
+    )
     subjects = [s.ref for s in body.subjects if s.ref.startswith(("XNAS:", "XNYS:"))]
     allowed = body.source_policy != "attachments_only" and (
         body.source_policy != "custom"
@@ -112,7 +123,8 @@ async def start_finance(
     missing = (
         await _uncovered(db, subjects, at, policy.digest) if fixed and can_collect else subjects
     )
-    collecting = web or bool(can_collect and missing)
+    market = "" if lab_prices else v3_eod.subject_for(body, call.principal.permissions)
+    collecting = web or bool(market) or bool(can_collect and missing)
     await write(
         db,
         """INSERT INTO v3_finance_runs(owner_actor_id,session_id,phase,requested_at,
@@ -128,6 +140,7 @@ async def start_finance(
             {
                 "sec": subjects,
                 "web": web,
+                "market": market,
                 "lab": bool(call.lab_binding_id),
                 "fixed": fixed,
                 "missing": missing,
@@ -207,11 +220,28 @@ async def sealed(db: AsyncConnection, owner: str, sid: UUID, at: datetime) -> li
     ]
 
 
-Search = Callable[[list[Fact]], Awaitable[list[Citation]]]
+@dataclass(frozen=True, slots=True)
+class SearchResult:
+    citations: list[Citation]
+    calls: int
+    gaps: list[str]
+
+
+Search = Callable[[list[Fact]], Awaitable[list[Citation] | SearchResult]]
+
+
+async def _prices(subject: str, cutoff: datetime, seconds: float) -> list[PriceBarV3]:
+    if not subject or seconds <= 0:
+        return []
+    try:
+        async with asyncio.timeout(min(35, seconds)):
+            return await eod.fetch_us_eod(subject, cutoff)
+    except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError, ArithmeticError):
+        return []
 
 
 async def freeze(
-    engine: AsyncEngine, lease: Lease, search: Search | None = None, seconds: float = 35
+    engine: AsyncEngine, lease: Lease, search: Search | None = None, seconds: float = 95
 ) -> tuple[Lease, list[Fact], list[str], list[v.EvidenceDrilldownV3]]:
     session = lease.session
     sid = session.session_id
@@ -242,7 +272,7 @@ async def freeze(
         )
     ):
         added = []
-    if not added and not plan["sec"] and not plan.get("web"):
+    if not added and not plan["sec"] and not plan.get("web") and not plan.get("market"):
         return lease, [], [], []
     run = runs[0]
     grants = await session_access(engine, lease.principal, sid)
@@ -251,7 +281,7 @@ async def freeze(
     subjects = [*plan["sec"], *added]
     fixed = bool(added) or plan.get("fixed", session.request.as_of is not None)
     cutoff = session.as_of if fixed else utc_now()
-    gaps: list[str] = []
+    gaps: list[str] = list(plan.get("acquisition_gaps", []))
     web: list[Citation] = []
     rights = (
         rights_ref()
@@ -265,12 +295,20 @@ async def freeze(
             # Only append the newly confirmed peers. Keep the original evidence set immutable.
             async with engine.connect() as db:
                 missing = await _uncovered(db, added, cutoff, client.rights)
-        if (
-            missing
-            and sec_allowed
-            and seconds > 0
-            and os.getenv("SEC_EDGAR_USER_AGENT", "").strip()
-        ):
+        market = plan.get("market", "") if not added else ""
+        if market and market != v3_eod.subject_for(session.request, grants):
+            market = ""
+        market_rights = eod.rights_ref() if market else ""
+        deadline = asyncio.get_running_loop().time() + seconds
+
+        async def disclosures() -> None:
+            if not (
+                missing
+                and sec_allowed
+                and seconds > 0
+                and os.getenv("SEC_EDGAR_USER_AGENT", "").strip()
+            ):
+                return
             try:
                 async with asyncio.timeout(min(35, seconds)):
                     extra = await client.directory(cutoff)
@@ -284,6 +322,8 @@ async def freeze(
             except (ValueError, KeyError, TypeError, httpx.HTTPError, TimeoutError):
                 # Keep completed issuers. Missing subjects get explicit gaps below.
                 pass
+
+        _, bars = await asyncio.gather(disclosures(), _prices(market, cutoff, seconds))
         if (
             not fixed
             and rights
@@ -291,22 +331,41 @@ async def freeze(
             and not run["search_calls"]
             and permitted(session.model_mode, session.request, grants)
         ):
-            # Reserve the full provider-side cap before leaving the transaction.
-            # A lost response or crashed worker cannot cause another search on retry.
+            # Claim the paid attempt before I/O so a lost response cannot trigger a retry.
             async with engine.begin() as db:
                 await fence(db, lease)
                 await one(
                     db,
-                    """UPDATE v3_finance_runs SET search_calls=2 WHERE owner_actor_id=:o
+                    """UPDATE v3_finance_runs SET search_calls=1 WHERE owner_actor_id=:o
                     AND session_id=:s AND phase='collecting' AND search_calls=0 RETURNING
                     session_id""",
                     o=owner,
                     s=sid,
                 )
-            web = await search(facts)
+            try:
+                async with asyncio.timeout_at(deadline):
+                    result = await search(facts)
+                if isinstance(result, SearchResult):
+                    web = result.citations
+                    gaps.extend(result.gaps)
+                    plan["search_calls"] = result.calls
+                else:
+                    web = result
+                    plan["search_calls"] = len({c.call for c in web})
+            except TimeoutError:
+                gaps.append("联网检索超时。未取得完整引用。")
         grants = await session_access(engine, lease.principal, sid)
         if not permitted(session.model_mode, session.request, grants) or rights != rights_ref():
             web = []
+        if market and (
+            not market_rights
+            or market_rights != eod.rights_ref()
+            or market != v3_eod.subject_for(session.request, grants)
+        ):
+            bars = []
+        if plan.get("market") and not added and not bars:
+            gaps.append("source_unavailable us-eod-market")
+        plan["acquisition_gaps"] = gaps.copy()
         async with engine.begin() as db:
             await fence(db, lease)
             for item in web:
@@ -319,7 +378,7 @@ async def freeze(
                     o=owner,
                     s=sid,
                     id=item.id,
-                    title=item.title,
+                    title=item.excerpt or item.title,
                     url=item.url,
                     rights=rights,
                     call=item.call,
@@ -339,6 +398,9 @@ async def freeze(
                     else {}
                 )
                 refs = [ref for group in visible.values() for ref in group]
+            if bars:
+                refs.extend(await v3_eod.store(db, market, bars, market_rights))
+                plan["market_rights"] = market_rights
             if added:
                 plan["sec"] = subjects
                 await write(
@@ -356,7 +418,8 @@ async def freeze(
                     db,
                     """UPDATE v3_finance_runs SET phase='frozen',
                     frozen_at=COALESCE(CAST(:fixed_at AS timestamptz),clock_timestamp()),
-                    acquired_refs_json=CAST(:refs AS jsonb)
+                    acquired_refs_json=CAST(:refs AS jsonb),source_plan_json=CAST(:plan AS jsonb),
+                    search_calls=coalesce(:calls,search_calls)
                     WHERE owner_actor_id=:o AND session_id=:s
                     AND phase='collecting' AND NOT EXISTS (SELECT 1 FROM v3_report_versions WHERE
                     session_id=:s)
@@ -364,6 +427,10 @@ async def freeze(
                     o=owner,
                     s=sid,
                     fixed_at=cutoff if fixed else None,
+                    plan=json.dumps(plan),
+                    # Schema 0025 caps this legacy counter at two. Keep the complete
+                    # provider count beside the per-run plan and its acquisition gaps.
+                    calls=min(2, plan["search_calls"]) if "search_calls" in plan else None,
                     refs=json.dumps(refs),
                 )
                 at = frozen["frozen_at"]
@@ -385,7 +452,7 @@ async def freeze(
                 db,
                 """SELECT * FROM v3_web_citations WHERE owner_actor_id=:o AND session_id=:s
                 AND rights_ref=:r AND greatest(retrieved_at, known_at)<=:at ORDER BY
-                annotation_no""",
+                annotation_no, citation_id""",
                 o=owner,
                 s=sid,
                 r=rights,

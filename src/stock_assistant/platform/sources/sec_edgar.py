@@ -27,7 +27,7 @@ from stock_assistant.modules.research.v3_catalog import SEEDS, Issuer
 from stock_assistant.platform.db.v3_transactions import rows, write
 from stock_assistant.ports.ingestion import RightsPolicyPort, SourceRegistryPort
 
-PARSER = "sec.v3"
+PARSER = "sec.v4"
 FACTS = TypeAdapter(list[Fact])
 ISSUERS = TypeAdapter(list[Issuer])
 TAGS = {
@@ -49,8 +49,37 @@ TAGS = {
     "assets": ("Assets",),
     "liabilities": ("Liabilities",),
     "equity": ("StockholdersEquity",),
-    "cash": ("CashAndCashEquivalentsAtCarryingValue",),
-    "receivables": ("AccountsReceivableNetCurrent",),
+    "liabilities_current": ("LiabilitiesCurrent",),
+    "liabilities_noncurrent": ("LiabilitiesNoncurrent",),
+    "liabilities_and_equity": ("LiabilitiesAndStockholdersEquity",),
+    "cash": (
+        "CashCashEquivalentsAndShortTermInvestments",
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+    ),
+    "short_term_investments": (
+        "MarketableSecuritiesCurrent",
+        "ShortTermInvestments",
+        "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+    ),
+    "inventory": ("InventoryNet", "Inventories"),
+    "receivables": (
+        "AccountsReceivableNetCurrent",
+        "ReceivablesNetCurrent",
+        "AccountsNotesAndLoansReceivableNetCurrent",
+    ),
+    "diluted_shares": (
+        "WeightedAverageNumberOfDilutedSharesOutstanding",
+        "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+        "WeightedAverageNumberOfSharesOutstandingBasic",
+    ),
+    "common_shares": ("CommonStockSharesOutstanding",),
+    "eps_diluted": ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"),
+    "depreciation": (
+        "DepreciationDepletionAndAmortization",
+        "DepreciationAndAmortization",
+        "Depreciation",
+    ),
     "investing_cf": ("NetCashProvidedByUsedInInvestingActivities",),
     "financing_cf": ("NetCashProvidedByUsedInFinancingActivities",),
     "rd": ("ResearchAndDevelopmentExpense",),
@@ -60,14 +89,47 @@ IFRS = {
     "revenue": ("Revenue",),
     "gross_profit": ("GrossProfit",),
     "net_income": ("ProfitLoss",),
+    "operating_income": ("ProfitLossFromOperatingActivities",),
+    "cost_of_revenue": ("CostOfSales",),
     "cfo": ("CashFlowsFromUsedInOperatingActivities",),
     "assets": ("Assets",),
     "liabilities": ("Liabilities",),
     "equity": ("Equity",),
     "cash": ("CashAndCashEquivalents",),
+    "liabilities_current": ("CurrentLiabilities",),
+    "liabilities_noncurrent": ("NoncurrentLiabilities",),
+    "liabilities_and_equity": ("EquityAndLiabilities",),
+    "inventory": ("Inventories",),
+    "receivables": ("TradeAndOtherCurrentReceivables", "CurrentTradeReceivables"),
+    "rd": ("ResearchAndDevelopmentExpense",),
+    "sga": ("SellingGeneralAndAdministrativeExpense",),
+    "depreciation": ("DepreciationAndAmortisationExpense", "DepreciationExpense"),
+    "diluted_shares": ("AdjustedWeightedAverageShares", "WeightedAverageShares"),
+    "common_shares": ("NumberOfSharesOutstanding",),
+    "eps_diluted": ("DilutedEarningsLossPerShare",),
     "capex": ("PurchaseOfPropertyPlantAndEquipment",),
 }
-BALANCES = {"assets", "liabilities", "equity", "cash", "receivables"}
+DEI_TAGS = {"common_shares": ("EntityCommonStockSharesOutstanding",)}
+BALANCES = {
+    "assets",
+    "liabilities",
+    "liabilities_current",
+    "liabilities_noncurrent",
+    "liabilities_and_equity",
+    "equity",
+    "cash",
+    "short_term_investments",
+    "inventory",
+    "receivables",
+    "common_shares",
+}
+
+
+def _matches_unit(metric: str, unit: str) -> bool:
+    if metric in {"diluted_shares", "common_shares"}:
+        return unit == "shares"
+    pattern = "[A-Z]{3}/shares" if metric == "eps_diluted" else "[A-Z]{3}"
+    return re.fullmatch(pattern, unit) is not None
 
 
 _MAX_BYTES = 40 * 1024 * 1024
@@ -160,6 +222,44 @@ def filings(payload: dict[str, Any]) -> dict[str, dict[str, str]]:
     return result
 
 
+def _annual_coverage(index: dict[str, dict[str, str]]) -> int:
+    return len(
+        {
+            doc["filingDate"][:4]
+            for doc in index.values()
+            if doc.get("filingDate") and doc["form"] in {"10-K", "20-F"}
+        }
+    )
+
+
+def _history_files(
+    payload: dict[str, Any], cik: str, recent: dict[str, dict[str, str]], at: datetime
+) -> list[str]:
+    """Keep only SEC-named pages overlapping the eight-year filing window."""
+    cutoff = at.date() - timedelta(days=8 * 366)
+    filing_dates = [doc["filingDate"] for doc in recent.values() if doc.get("filingDate")]
+    if filing_dates and min(filing_dates) <= cutoff.isoformat():
+        return []
+    pages: dict[str, date] = {}
+    files = payload.get("filings", {}).get("files")
+    if not isinstance(files, list):
+        return []
+    for page in files:
+        if not isinstance(page, dict):
+            continue
+        name = str(page.get("name"))
+        if not re.fullmatch(rf"CIK{cik}-submissions-[0-9]{{3}}\.json", name):
+            continue
+        try:
+            first = date.fromisoformat(page["filingFrom"])
+            last = date.fromisoformat(page["filingTo"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        if first <= last and last >= cutoff and first <= at.date():
+            pages[name] = last
+    return sorted(pages, key=lambda name: (pages[name], name), reverse=True)[:4]
+
+
 def parse_companyfacts(
     issuer: Issuer, index: dict[str, dict[str, str]], payload: dict[str, Any], seen: datetime
 ) -> list[Fact]:
@@ -167,12 +267,12 @@ def parse_companyfacts(
     if str(payload["cik"]).zfill(10) != issuer.cik or seen.utcoffset() is None:
         raise ValueError("invalid filing identity")
     selected: dict[tuple[object, ...], tuple[int, list[Fact]]] = {}
-    for taxonomy, mapping in (("us-gaap", TAGS), ("ifrs-full", IFRS)):
+    for taxonomy, mapping in (("us-gaap", TAGS), ("ifrs-full", IFRS), ("dei", DEI_TAGS)):
         concepts = payload["facts"].get(taxonomy, {})
         for metric, tags in mapping.items():
             for priority, tag in enumerate(tags):
                 for unit, items in concepts.get(tag, {}).get("units", {}).items():
-                    if not re.fullmatch("[A-Z]{3}", unit):
+                    if not _matches_unit(metric, unit):
                         continue
                     for raw in items:
                         acc = raw.get("accn")
@@ -476,11 +576,27 @@ class SecEdgar:
         def index_data(obj: dict[str, Any], at: datetime) -> dict[str, Any]:
             if str(obj["cik"]).zfill(10) != cik:
                 raise ValueError("wrong CIK")
-            return filings(obj)
+            recent = filings(obj)
+            return {"recent": recent, "files": _history_files(obj, cik, recent, at)}
 
-        index = await self._cached(
-            "submissions", cik, f"https://data.sec.gov/submissions/CIK{cik}.json", index_data
+        base = "https://data.sec.gov/submissions/"
+        manifest = await self._cached(
+            "submissions", f"CIK{cik}.json", f"{base}CIK{cik}.json", index_data
         )
+        index = dict(manifest["recent"])
+        # The archive is optional. Bound its share of the acquisition deadline,
+        # retaining recent and already completed pages on a slow or broken archive.
+        try:
+            async with asyncio.timeout(6):
+                for name in manifest["files"]:
+                    if _annual_coverage(index) >= 8:
+                        break
+                    archived = await self._cached(
+                        "submissions", name, base + name, lambda obj, at: filings(obj)
+                    )
+                    index = archived | index
+        except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            pass
         if not index:
             return []
         resource = issuer.ref + ":" + cik + ":" + key(json.dumps(index, sort_keys=True))

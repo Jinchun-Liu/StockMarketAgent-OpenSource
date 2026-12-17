@@ -25,10 +25,12 @@ _LABELS = {
     "gross_profit": "毛利润",
     "net_income": "净利润",
     "operating_income": "营业利润",
+    "rd": "研发费用",
     "assets": "资产总额",
     "liabilities": "负债总额",
     "equity": "股东权益",
     "cash": "现金及现金等价物",
+    "inventory": "存货",
     "receivables": "应收账款",
     "cfo": "经营现金流",
     "capex": "资本支出",
@@ -36,6 +38,8 @@ _LABELS = {
     "investing_cf": "投资现金流",
     "financing_cf": "筹资现金流",
     "gross_margin": "毛利率",
+    "operating_margin": "营业利润率",
+    "rd_ratio": "研发费用率",
     "net_margin": "净利率",
     "roe": "净资产收益率",
     "cash_conversion": "盈利现金转化率",
@@ -50,10 +54,17 @@ _LABELS = {
     "pb": "市净率",
 }
 _PANELS = {
-    "income": ("revenue", "gross_profit", "net_income", "operating_income"),
-    "balance": ("assets", "liabilities", "equity", "cash", "receivables"),
+    "income": ("revenue", "gross_profit", "net_income", "operating_income", "rd"),
+    "balance": ("assets", "liabilities", "equity", "cash", "receivables", "inventory"),
     "cashflow": ("cfo", "capex", "fcf", "investing_cf", "financing_cf"),
-    "profitability": ("gross_margin", "net_margin", "roe", "cash_conversion"),
+    "profitability": (
+        "gross_margin",
+        "operating_margin",
+        "net_margin",
+        "rd_ratio",
+        "roe",
+        "cash_conversion",
+    ),
 }
 _LABELS.update(
     {
@@ -94,6 +105,51 @@ def _pct(a: _Value, b: _Value, *, growth: bool = False) -> _Value | None:
     )
 
 
+def _derive_liabilities(row: _Row) -> None:
+    if "liabilities" in row:
+        return
+    for left, right in (("liabilities_current", "liabilities_noncurrent"), ("assets", "equity")):
+        if left not in row or right not in row:
+            continue
+        a, b = row[left], row[right]
+        if a.leaves[0].document_key != b.leaves[0].document_key:
+            continue
+        row["liabilities"] = (
+            _difference(a, b)
+            if left == "assets"
+            else _Value(a.amount + b.amount, a.leaves + b.leaves, "(x+x)")
+        )
+        return
+
+
+_NON_ADDITIVE = {"diluted_shares", "eps_diluted"}
+
+
+def _quarters(raw: _Periods, gaps: set[str]) -> _Periods:
+    # Adjacent cumulative values must share the metric and fiscal start. A 10-K
+    # supplies span four, so the same rule covers FY - 9M as well as Q2 and Q3.
+    quarters: _Periods = {k: v.copy() for k, v in raw.items() if fiscal_span(*k) == 1}
+    cumulative: dict[tuple[date, str, int], tuple[date, _Value]] = {}
+    for (start, end), row in sorted(raw.items()):
+        length = fiscal_span(start, end)
+        for name, current in row.items():
+            if name in _NON_ADDITIVE:
+                continue
+            cumulative[start, name, length] = end, current
+            previous = cumulative.get((start, name, length - 1))
+            if not previous:
+                continue
+            prev, prior = previous
+            if fiscal_span(prev + _DAY, end) != 1:
+                continue
+            if current.leaves[0].corrected != prior.leaves[0].corrected:
+                gaps.add("period_mismatch")
+                continue
+            quarter = quarters.setdefault((prev + _DAY, end), {})
+            quarter.setdefault(name, _difference(current, prior))
+    return quarters
+
+
 def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
     raw: _Periods = defaultdict(dict)
     balances: dict[date, _Row] = defaultdict(dict)
@@ -112,25 +168,14 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
     for start, end, name in conflicts:
         (balances[end] if start is None else raw[start, end]).pop(name)
         gaps.add("revision_conflict")
-    by_start: dict[date, dict[int, date]] = defaultdict(dict)
-    for start, end in sorted(raw):
-        by_start[start][fiscal_span(start, end)] = end
-    quarters: _Periods = {k: v.copy() for k, v in raw.items() if fiscal_span(*k) == 1}
-    for (start, end), row in raw.items():
-        length = fiscal_span(start, end)
-        prev = by_start[start].get(length - 1)
-        if not prev or fiscal_span(prev + _DAY, end) != 1:
-            continue
-        prior = raw[start, prev]
-        quarter = quarters.setdefault((prev + _DAY, end), {})
-        for name in row.keys() & prior.keys():
-            if row[name].leaves[0].corrected != prior[name].leaves[0].corrected:
-                gaps.add("period_mismatch")
-                continue
-            quarter.setdefault(name, _difference(row[name], prior[name]))
+    for end, balance in balances.items():
+        if (None, end, "liabilities") not in conflicts:
+            _derive_liabilities(balance)
+    quarters = _quarters(raw, gaps)
     if window == WindowV3.TTM:
         result: _Periods = {}
         ending = {end: start for start, end in quarters}
+        latest = max(ending, default=None)
         for start, end in quarters:
             first = start
             chain = [quarters[start, end]]
@@ -139,10 +184,11 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
                 first = ending[previous]
                 chain.insert(0, quarters[first, previous])
             if len(chain) != 4 or fiscal_span(first, end) != 4:
-                gaps.add("insufficient_quarters")
+                if end == latest:
+                    gaps.add("insufficient_quarters")
                 continue
             values: _Row = {}
-            for name in set.intersection(*(set(q) for q in chain)):
+            for name in set.intersection(*(set(q) for q in chain)) - _NON_ADDITIVE:
                 parts = [q[name] for q in chain]
                 values[name] = _Value(
                     sum((part.amount for part in parts), Decimal(0)),
@@ -153,7 +199,7 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
     elif window == WindowV3.QUARTER:
         result = quarters
     elif window == WindowV3.YTD:
-        starts = {s for s, ends in by_start.items() if len(ends) > 1 or max(ends) > 1}
+        starts = {s for s, e in raw if fiscal_span(s, e) > 1}
         starts.update(e + _DAY for s, e in raw if fiscal_span(s, e) == 4)
         result = {k: v for k, v in raw.items() if k[0] in starts and fiscal_span(*k) < 4}
     else:
@@ -169,6 +215,8 @@ def _periods(items: list[Fact], window: WindowV3, gaps: set[str]) -> _Periods:
             row["fcf"] = _difference(row["cfo"], row["capex"])
         for name, n, d in (
             ("gross_margin", "gross_profit", "revenue"),
+            ("operating_margin", "operating_income", "revenue"),
+            ("rd_ratio", "rd", "revenue"),
             ("net_margin", "net_income", "revenue"),
             ("cash_conversion", "cfo", "net_income"),
         ):
@@ -252,13 +300,13 @@ class _Builder:
         ]
 
     def financials(
-        self, period: str, row: _Row, prior: _Row, previous: _Row, gaps: set[str]
+        self, period: str, row: _Row, prior: _Row, previous: _Row, gaps: set[str], *, latest: bool
     ) -> None:
         for panel, names in _PANELS.items():
             ratios = panel == "profitability"
             for name in names:
                 item = row.get(name)
-                if item is None:
+                if latest and item is None:
                     gaps.add(f"source_unavailable {name}")
                 self.emit(
                     period,
@@ -472,7 +520,9 @@ def _build(
         _, currency, basis = groups[0]
         periods = data[groups[0]]
         builder = _Builder(subject, window, currency, traces, {})
-        for (start, end), row in sorted(periods.items()):
+        sorted_periods = sorted(periods)
+        for start, end in sorted_periods:
+            row = periods[start, end]
             period = f"{start}/{end}"
             prior = _prior(periods, start, end)
             if peers:
@@ -497,7 +547,9 @@ def _build(
                     if window == WindowV3.QUARTER
                     else {}
                 )
-                builder.financials(period, row, prior, previous, gaps)
+                builder.financials(
+                    period, row, prior, previous, gaps, latest=(start, end) == sorted_periods[-1]
+                )
             for name in ("pe", "pb"):
                 builder.emit(
                     period,

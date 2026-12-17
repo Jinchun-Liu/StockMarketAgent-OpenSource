@@ -14,6 +14,7 @@ from stock_assistant.common.time import utc_now
 from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research import finance_lab, finance_pages
+from stock_assistant.platform.db import v3_eod
 from stock_assistant.platform.db.v3_access import current, missing, require, session_access
 from stock_assistant.platform.db.v3_transactions import (
     VISIBLE_HYPOTHESIS,
@@ -32,7 +33,8 @@ class PreviewReceipt(v.V3Contract):
 
 async def check_binding(
     db: AsyncConnection, owner: str, binding: UUID, body: v.ResearchRequestCreateV3
-) -> None:
+) -> bool:
+    """Validate scope and report whether the primary subject has user-supplied bars."""
     row = await one(
         db,
         """SELECT b.material_id,b.created_at,b.mapping_json FROM v3_lab_bindings b
@@ -50,6 +52,11 @@ async def check_binding(
         or (subject and subject not in {s.ref for s in body.subjects})
     ):
         raise ApplicationError(ErrorCode.UNPROCESSABLE, "LAB_BINDING_SCOPE")
+    return bool(
+        body.subjects
+        and subject == body.subjects[0].ref
+        and any(column["role"] == "close" for column in row["mapping_json"]["columns"])
+    )
 
 
 def _cursor(secret: str, scope: str, index: int, expires: int) -> str:
@@ -248,5 +255,6 @@ class Finance:
             require(grants, plugin)
         token = _cursor(secret, scope, index + 1, int(time.time()) + 900) if row["more"] else None
         return f.AnalysisPageV3.model_validate(
-            row["payload_json"] | {"has_more": bool(token), "next_cursor": token}
+            v3_eod.unpack_page(row["payload_json"])
+            | {"has_more": bool(token), "next_cursor": token}
         )

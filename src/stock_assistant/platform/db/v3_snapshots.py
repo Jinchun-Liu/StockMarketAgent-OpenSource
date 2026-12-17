@@ -17,12 +17,13 @@ from stock_assistant.modules.research.finance_math import Trace, Traces, key
 from stock_assistant.modules.research.finance_pages import batches, overview, page
 from stock_assistant.modules.research.v3_corpus import visible_disclosures
 from stock_assistant.modules.research.v3_directive import resolve_directive
-from stock_assistant.modules.research.v3_evidence import source_ids, validate_bindings
+from stock_assistant.modules.research.v3_evidence import resolve_leaves, validate_bindings
 from stock_assistant.modules.research.v3_pdf import evidence_appendix
 from stock_assistant.modules.research.v3_tools import drilldown
-from stock_assistant.platform.db import v3_market_bars
+from stock_assistant.platform.db import v3_eod, v3_market_bars
 from stock_assistant.platform.db.v3_acquisition import sealed
 from stock_assistant.platform.db.v3_transactions import Lease, rows, write
+from stock_assistant.platform.sources import us_eod_market as eod
 from stock_assistant.platform.sources.sec_edgar import SecPolicy
 
 type Pages = list[tuple[str, f.AnalysisPageV3]]
@@ -116,6 +117,31 @@ async def prepare(
     bound = {e.evidence_id: e for e in evidence}
     validate_bindings(report, bound.keys())
     sources = {ref: _source(item) for ref, item in bound.items()}
+    subject = subjects[0] if subjects else ""
+    lab = await _lab(db, lease, traces)
+    template = next((p.market for p in lab if p.market and p.market.subject_ref == subject), None)
+    candles = [
+        b for p in lab if p.market and p.market.subject_ref == subject for b in p.market.bars
+    ]
+    if not template:
+        candles = await v3_eod.sealed(db, lease, at)
+        if candles:
+            template = f.MarketSeriesV3(
+                schema_version="3.1",
+                source_id=eod.SOURCE_ID,
+                subject_ref=subject,
+                currency="USD",
+                timezone="America/New_York",
+                interval="day",
+                adjustment="raw",
+                adjustment_version=eod.PARSER,
+                bars=candles[:1],
+            )
+            await _bind_bars(db, lease, subject, candles, sources, eod.SOURCE_ID, eod.PARSER)
+    # EOD locators are bound in bulk from the sealed bars, never as user files.
+    market_refs = {bar.evidence_ids[0] for bar in candles}
+    if any(ref.startswith("bar:") and ref not in market_refs for ref in bound):
+        raise ApplicationError(ErrorCode.RIGHTS_BLOCKED, "Unsealed market evidence")
     facts = await sealed(db, owner, sid, at)
     for fact in facts:
         ref = fact.evidence_id
@@ -177,12 +203,15 @@ async def prepare(
             # Keep every bar and event citation ahead of other cells in the same filings.
             refs = [eid for bar in market.bars for eid in bar.evidence_ids + bar.event_ids]
             urls = dict.fromkeys(sources[eid].url or "" for eid in refs)
+        eod_page = market is not None and market.source_id == eod.SOURCE_ID
         packed = batches(
             series or [],
             sources,
             refs or [],
             overhead=overhead,
             optional_refs=(ref for url in urls for ref in filing_refs.get(url, ())),
+            source_limit=511 if eod_page else 512,
+            point_limit=1023 if eod_page else 1024,
         )
         if market:
             # Bars and their indicators must stay together, including all event references.
@@ -233,33 +262,43 @@ async def prepare(
     )
     for start in range(0, max(1, len(memo)), 256):
         add("memo", refs=memo[start : start + 256])
-    registered = {c.calculation_id for c in report.calculations}
+    registered = {c.calculation_id: c for c in report.calculations}
     for calc in report.calculations:
         inputs = []
         for n, (ref, amount) in enumerate(
             zip(calc.operand_evidence_ids, calc.operands, strict=True)
         ):
-            leaves = source_ids(report, [ref])
-            identity = (
-                ref
-                if ref in registered
-                else "identity.v1:" + key(ref, amount, calc.unit, calc.period)
-            )
+            leaves = resolve_leaves(registered, [ref])
+            projection = calc.operator == "sum" and calc.scope != "consolidated"
+            operation = "projection.v1" if projection else "identity.v1"
+            identity = ref
+            if ref not in registered:
+                if projection:
+                    identity = (
+                        operation + ":" + key(ref, amount, calc.unit, calc.period, calc.scope)
+                    )
+                else:
+                    identity = operation + ":" + key(ref, amount, calc.unit, calc.period)
             inputs.append(
                 v.ChartDataPointV3(
                     schema_version="3.0",
                     chart_point_id=f"input:{n}:{key(ref)}",
-                    label=ref,
+                    label="统计贡献值 " + ref if projection else ref,
                     unit=calc.unit,
                     period=calc.period,
                     value=amount,
-                    evidence_ids=leaves,
+                    # Large child aggregates have their own paged trace. One
+                    # parent point cannot inline an entire five-year sample.
+                    evidence_ids=leaves if len(leaves) <= 128 else [leaves[0], leaves[-1]],
                     calculation_id=identity,
                     known_at=max(sources[e].known_at for e in leaves),
                 )
             )
             if ref not in registered:
-                traces.setdefault(identity, Trace(f"identity.v1 {ref} → {amount}", [inputs[-1]]))
+                rule = f" {calc.scope}" if projection else ""
+                traces.setdefault(
+                    identity, Trace(f"{operation}{rule} {ref} → {amount}", [inputs[-1]])
+                )
         traces[calc.calculation_id] = Trace(
             f"{calc.operator}@3.0 {calc.scope} {calc.period} → {calc.result} {calc.unit}", inputs
         )
@@ -273,7 +312,6 @@ async def prepare(
             if view == "fundamentals" and window == f.WindowV3.FY:
                 add("overview", series=overview(metrics), refs=memo[:128])
             add(view, window, series=metrics, gaps=gaps)
-    lab = await _lab(db, lease, traces)
     if not lab:
         add("lab", gaps=["not_applicable"])
     for result in lab:
@@ -297,9 +335,6 @@ async def prepare(
                 ),
             )
         )
-    subject = subjects[0] if subjects else ""
-    candles = [b for p in lab if p.market for b in p.market.bars]
-    template = next((p.market for p in lab if p.market and p.market.subject_ref == subject), None)
     calendar = None
     reason = "market_display_not_granted"
     if not template and subject == "XSHG:603986":
@@ -368,7 +403,7 @@ async def prepare(
                 sources[event_ref] = _source(bound[event_ref])
         if event_ref:
             events[event_ref] = max(doc.disclosed_at, doc.known_at)
-    evidence[:] = list(bound.values())
+    evidence[:] = [item for ref, item in bound.items() if not ref.startswith("bar:")]
     for interval in (f.WindowV3.DAY, f.WindowV3.WEEK):
         if not template:
             add("market", interval, gaps=[reason])
@@ -383,11 +418,12 @@ async def prepare(
             timezone=template.timezone,
             events=events,
             calendar=calendar,
+            facts=[fact for fact in facts if fact.subject_ref == subject],
         )
         if not bars:
             add("market", interval, gaps=gaps)
-        for pos in range(0, len(bars), 48):
-            block = bars[pos : pos + 48]
+        for pos in range(0, len(bars), 96):
+            block = bars[pos : pos + 96]
             days = {str(b.day) for b in block}
             aligned: dict[str, f.MetricSeriesV3] = {}
             for series in indicators:
@@ -438,28 +474,31 @@ async def _bind_bars(
     version: str = "synthetic-market.v1",
 ) -> None:
     synthetic = source_id == "synthetic-market"
+    sealed_market = source_id == eod.SOURCE_ID
+    rights = eod.rights_ref() if sealed_market else ""
     did = UUID(
         key(version, subject)
         if synthetic
         else key(source_id, subject, version, *[b.calculation_id for b in bars])
     )
-    await write(
-        db,
-        """INSERT INTO v3_canonical_disclosures
+    if not sealed_market:
+        await write(
+            db,
+            """INSERT INTO v3_canonical_disclosures
         (disclosure_id,source_id,document_key,revision_no,parser_version,disclosed_at,known_at,
         period_start,period_end,object_ref,rights_ref,logical_bytes)
 VALUES(:id,:source,:doc,1,:version,:at,:at,:first,:last,:subject,:rights,0)
         ON CONFLICT DO NOTHING""",
-        id=did,
-        subject=subject,
-        source=source_id,
-        doc=subject if synthetic else str(did),
-        version="v1" if synthetic else version,
-        rights="synthetic_demo" if synthetic else "dev_only_unverified",
-        at=bars[0].known_at,
-        first=bars[0].day,
-        last=bars[-1].day,
-    )
+            id=did,
+            subject=subject,
+            source=source_id,
+            doc=subject if synthetic else str(did),
+            version="v1" if synthetic else version,
+            rights="synthetic_demo" if synthetic else "dev_only_unverified",
+            at=bars[0].known_at,
+            first=bars[0].day,
+            last=bars[-1].day,
+        )
     items = []
     for bar in bars:
         ref = bar.evidence_ids[0]
@@ -488,19 +527,25 @@ VALUES(:id,:source,:doc,1,:version,:at,:at,:first,:last,:subject,:rights,0)
             + f"OHLCV {bar.open} {bar.high} {bar.low} {bar.close} {bar.volume}",
         )
         items.append(
-            dict(cid=key(ref), day=bar.day.toordinal(), eid=ref, loc=item.model_dump(mode="json"))
+            dict(
+                cid=str(v3_eod.chunk_id(ref, rights)) if sealed_market else key(ref),
+                day=bar.day.toordinal(),
+                eid=ref,
+                loc=item.model_dump(mode="json"),
+            )
         )
     data = json.dumps(items)
-    await write(
-        db,
-        """INSERT INTO v3_canonical_disclosure_chunks
+    if not sealed_market:
+        await write(
+            db,
+            """INSERT INTO v3_canonical_disclosure_chunks
         (chunk_id,disclosure_id,chunk_no,location_json,text_content)
         SELECT cid,:did,day,jsonb_build_object('evidence_id',eid),''
         FROM jsonb_to_recordset(CAST(:j AS jsonb)) x(cid uuid,day integer,eid text)
         ON CONFLICT DO NOTHING""",
-        j=data,
-        did=did,
-    )
+            j=data,
+            did=did,
+        )
     await write(
         db,
         """INSERT INTO v3_session_evidence_bindings
@@ -535,6 +580,12 @@ async def save(db: AsyncConnection, lease: Lease, report: v.ReportVersionV3, pag
         size = len(payload.encode())
         if size >= 1_000_000:
             raise ApplicationError(ErrorCode.PAYLOAD_TOO_LARGE, "Analysis page exceeds limit")
+        if (
+            p.view == "trace"
+            and size >= 8192
+            and any(src.source_id == eod.SOURCE_ID for src in p.sources)
+        ):
+            payload = v3_eod.pack_trace(payload)
         plugins = []
         if p.series or p.market:
             plugins.append("calc-visualization")
