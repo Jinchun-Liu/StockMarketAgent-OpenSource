@@ -213,3 +213,249 @@ async def test_large_child_calculation_keeps_full_trace_across_snapshot_pages(mo
     } == set(refs)
     top = next(p for _, p in pages if p.calculation_id == "percentile")
     assert all(p.calculation_id == "sample_count" for p in top.series[0].points)
+
+
+async def test_market_series_adjustment_split_and_historical_as_of_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MarketSeriesV3 stamps adjustment='split' and blocks post-as_of split leakage."""
+    monkeypatch.setenv("V3_DEV_MARKET_PRICE_ENABLED", "true")
+    request, grants = _request(), _permissions()
+    grants.enabled_plugin_ids.extend(["calc-visualization", "filings-disclosures"])
+    sid = uuid4()
+    session = MagicMock(request=request, as_of=AT, session_id=sid)
+    lease = acquisition.Lease(session, MagicMock(permissions=grants, actor_id="owner"), {}, False)
+    output = await run_research(request, grants, session_id=sid)
+
+    # 1) Normal replay at capture date stamps adjustment == "split"
+    monkeypatch.setattr(v3_snapshots, "write", AsyncMock())
+    monkeypatch.setattr(v3_snapshots, "sealed", AsyncMock(return_value=[]))
+    monkeypatch.setattr(v3_snapshots, "_lab", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        v3_eod, "rows", AsyncMock(return_value=[{"location_json": _bar().model_dump(mode="json")}])
+    )
+    prepared = await v3_snapshots.prepare(MagicMock(), lease, output.report, [])
+    day_page = next(p for w, p in prepared if w == "day" and p.view == "market")
+    assert day_page.market is not None
+    assert day_page.market.adjustment == "split"
+
+    # 2) Historical cutoff strictly earlier than sealed EOD series capture date fails closed!
+    earlier_at = AT - timedelta(days=30)
+    hist_req = request.model_copy(update={"as_of": earlier_at})
+    hist_session = MagicMock(request=hist_req, as_of=earlier_at, session_id=sid)
+    hist_lease = acquisition.Lease(
+        hist_session, MagicMock(permissions=grants, actor_id="owner"), {}, False
+    )
+    replayed = await v3_eod.sealed(MagicMock(), hist_lease, earlier_at)
+    assert not replayed
+    assert getattr(replayed, "gap_reason", "") == "historical_split_series_unavailable"
+
+    hist_output = await run_research(hist_req, grants, session_id=sid)
+    hist_prepared = await v3_snapshots.prepare(MagicMock(), hist_lease, hist_output.report, [])
+    hist_day_page = next(p for w, p in hist_prepared if w == "day" and p.view == "market")
+    assert hist_day_page.market is None
+    assert hist_day_page.gaps == ["historical_split_series_unavailable"]
+
+
+async def test_snapshot_ram_and_db_payload_budget_8y_sec_and_1460_eod_bars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """8Y SEC + 1,460 EOD bars must stay < 80 MiB peak tracemalloc and < 15 MiB persisted DB."""
+    import tracemalloc
+    from calendar import monthrange
+    from datetime import date, time
+    from zoneinfo import ZoneInfo
+
+    import exchange_calendars
+
+    from stock_assistant.contracts.finance_v3 import AnalysisPageV3
+    from stock_assistant.modules.research.finance_math import Fact, key
+    from stock_assistant.modules.research.v3_harness_finance import attach_finance, finance_evidence
+    from stock_assistant.modules.research.v3_harness_report import publish
+    from stock_assistant.modules.research.v3_harness_runtime import Runtime
+
+    monkeypatch.setenv("V3_DEV_MARKET_PRICE_ENABLED", "true")
+    ny = ZoneInfo("America/New_York")
+    dates = [
+        s.date()
+        for s in exchange_calendars.get_calendar("XNYS").sessions_in_range(
+            "2019-09-01", "2025-07-07"
+        )
+    ][-1460:]
+    assert len(dates) == 1460
+    cutoff = datetime.combine(dates[-1], time(16), ny).astimezone(UTC)
+
+    bars = []
+    for idx, d in enumerate(dates, 1):
+        close = Decimal(80 + (idx % 90))
+        stamp = datetime.combine(d, time(16), ny).astimezone(UTC)
+        eid = "bar:" + key("us-eod-market.v1", "stooq", SUBJECT, d)
+        bars.append(
+            PriceBarV3(
+                schema_version="3.1",
+                day=d,
+                open=close - Decimal(1),
+                high=close + Decimal(2),
+                low=close - Decimal(2),
+                close=close,
+                volume=Decimal(10_000_000 + idx * 100),
+                known_at=stamp,
+                calculation_id="bar.v1:" + key(eid),
+                evidence_ids=[eid],
+                event_ids=[],
+                incomplete=False,
+            )
+        )
+
+    facts: list[Fact] = []
+    balances_set = {
+        "cash",
+        "inventory",
+        "receivables",
+        "equity",
+        "liabilities",
+        "liabilities_current",
+        "liabilities_noncurrent",
+        "assets",
+    }
+    for year in range(2017, 2026):
+        for q in range(1, 5):
+            if (year, q) > (2025, 2):
+                break
+            start = date(year, 1, 1)
+            end = date(year, 3 * q, monthrange(year, 3 * q)[1])
+            known = datetime(end.year, end.month, end.day, 20, tzinfo=UTC) + timedelta(days=25)
+            if known > cutoff:
+                continue
+            flows = dict(
+                revenue=5000 * q + (year - 2017) * 800,
+                gross_profit=3500 * q + (year - 2017) * 600,
+                cost_of_revenue=1500 * q + (year - 2017) * 200,
+                net_income=1800 * q + (year - 2017) * 400,
+                operating_income=2200 * q + (year - 2017) * 450,
+                rd=700 * q,
+                sga=250 * q,
+                cfo=2100 * q + (year - 2017) * 400,
+                capex=350 * q,
+                diluted_shares=25000,
+            )
+            balances = dict(
+                cash=15000,
+                inventory=3000,
+                receivables=6000,
+                equity=45000,
+                liabilities=20000,
+                liabilities_current=10000,
+                liabilities_noncurrent=10000,
+                assets=65000,
+            )
+            for metric_name, val in (flows | balances).items():
+                facts.append(
+                    Fact(
+                        SUBJECT,
+                        metric_name,
+                        Decimal(val * 1_000_000),
+                        "shares" if metric_name == "diluted_shares" else "USD",
+                        None if metric_name in balances_set else start,
+                        end,
+                        known,
+                        "sec:" + key(year, q, metric_name),
+                        disclosed_at=known,
+                        chunk_id=uuid4(),
+                        url=f"https://www.sec.gov/Archives/edgar/data/1045810/{year}{q}/report.htm",
+                        locator=f"10-Q {year}Q{q} us-gaap:{metric_name}",
+                        title=f"{SUBJECT} 10-Q",
+                        document_key=f"1045810:{year}Q{q}",
+                    )
+                )
+
+    request = _request().model_copy(update={"as_of": cutoff})
+    grants = v.V3PermissionSet(
+        schema_version="3.0",
+        enabled_plugin_ids=list(v.PLUGIN_IDS),
+        allow_governed_web=False,
+        allow_raw_disclosure_text=True,
+        allow_external_model_export=False,
+    )
+    sid = uuid4()
+    rt = Runtime(request, grants, [], None, None, None, ())
+    fin_rows = finance_evidence(facts, cutoff)
+    attach_finance(rt, fin_rows, bars=bars, facts=facts)
+
+    # Verify _middle and _middle_n only bind the 1-2 central order-statistic operand bars!
+    middle_traces = [
+        t for cid, t in rt.traces.items() if cid.startswith(("pe_middle:", "ps_middle:"))
+    ]
+    assert middle_traces and all(1 <= len(t.operand_evidence_ids) <= 2 for t in middle_traces)
+
+    report = publish(rt, sid, 1, "deep history budget", "offline_deterministic", None)
+    evidence = list(rt.evidence.values())
+    session = MagicMock(request=request, as_of=cutoff, session_id=sid)
+    lease = acquisition.Lease(session, MagicMock(permissions=grants, actor_id="owner"), {}, False)
+
+    persisted_logical_bytes = 0
+    persisted_payload_bytes = 0
+    total_rows = 0
+    compressed_traces = 0
+    sampled_traces: list[str] = []
+    catalog_rows: dict[str, str] = {}
+
+    async def capture_write(_db, sql: str, **kwargs):
+        nonlocal persisted_logical_bytes, persisted_payload_bytes, total_rows, compressed_traces
+        if "INSERT INTO v3_analysis_snapshots" not in sql:
+            return
+        batch = json.loads(kwargs["j"])
+        for row in batch:
+            total_rows += 1
+            persisted_logical_bytes += int(row["size"])
+            raw = row["payload"]
+            persisted_payload_bytes += len(raw.encode())
+            if row["view"] == "trace" and row["w"] == "__catalog__":
+                catalog_rows[row["r"]] = raw
+            elif row["view"] == "trace":
+                parsed = json.loads(raw)
+                if "eod_trace_zlib_v1" in parsed:
+                    compressed_traces += 1
+                    if len(sampled_traces) < 8 or len(raw) > 500:
+                        if len(sampled_traces) < 16:
+                            sampled_traces.append(raw)
+
+    monkeypatch.setattr(v3_snapshots, "write", capture_write)
+    monkeypatch.setattr(v3_snapshots, "sealed", AsyncMock(return_value=facts))
+    monkeypatch.setattr(v3_snapshots, "_lab", AsyncMock(return_value=[]))
+    monkeypatch.setattr(v3_eod, "sealed", AsyncMock(return_value=eod.EodSeries(bars)))
+
+    tracemalloc.start()
+    base_current, _ = tracemalloc.get_traced_memory()
+    tracemalloc.reset_peak()
+    try:
+        snapshots = await v3_snapshots.prepare(MagicMock(), lease, report, evidence)
+        await v3_snapshots.save(MagicMock(), lease, report, snapshots)
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    peak_delta_mib = max(0, peak_bytes - base_current) / (1024 * 1024)
+    payload_mib = persisted_payload_bytes / (1024 * 1024)
+    logical_mib = persisted_logical_bytes / (1024 * 1024)
+
+    assert total_rows > 15_000
+    assert compressed_traces > 15_000
+    assert len(catalog_rows) == 1
+    assert peak_delta_mib < 80, f"Peak tracemalloc delta {peak_delta_mib:.2f} MiB >= 80 MiB"
+    assert payload_mib < 15, f"Persisted payload {payload_mib:.2f} MiB >= 15 MiB"
+    assert logical_mib < 15, f"Persisted logical_bytes {logical_mib:.2f} MiB >= 15 MiB"
+
+    # Simulate cold API process: clear in-memory LRU, register persisted __catalog__ row, unpack!
+    v3_eod._TRACE_CATALOGS.clear()
+    for cid, cat_raw in catalog_rows.items():
+        assert not v3_eod.has_catalog(cid)
+        v3_eod.register_catalog(cid, json.loads(cat_raw))
+        assert v3_eod.has_catalog(cid)
+
+    assert sampled_traces
+    for packed_json in sampled_traces:
+        restored = AnalysisPageV3.model_validate(
+            v3_eod.unpack_page(json.loads(packed_json)) | {"has_more": False, "next_cursor": None}
+        )
+        assert restored.view == "trace" and restored.calculation_id and restored.formula

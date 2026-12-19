@@ -128,28 +128,34 @@ async def _planner(
                 )
         except BaseException:
             active.discard(key)
-            await repo.settle_budget(lease, key, Decimal(0))
+            await asyncio.shield(repo.settle_budget(lease, key, Decimal(0)))
             raise
         return key
 
     async def settle(key: str, amount: Decimal) -> None:
-        await repo.settle_budget(lease, key, amount)
-        async with progress:
+        await asyncio.shield(repo.settle_budget(lease, key, amount))
+        try:
+            async with progress:
+                active.discard(key)
+                await repo.checkpoint(
+                    lease, {"in_flight_count": len(active)}, "status_changed", "模型调用已结算。"
+                )
+        except StaleLease:
             active.discard(key)
-            await repo.checkpoint(
-                lease, {"in_flight_count": len(active)}, "status_changed", "模型调用已结算。"
-            )
 
     async def hold(key: str) -> None:
-        await repo.hold_ambiguous_budget(lease, key)
-        async with progress:
+        await asyncio.shield(repo.hold_ambiguous_budget(lease, key))
+        try:
+            async with progress:
+                active.discard(key)
+                await repo.checkpoint(
+                    lease,
+                    {"in_flight_count": len(active)},
+                    "budget_warning",
+                    "计费状态待核对。已保留额度并停止自动重试。",
+                )
+        except StaleLease:
             active.discard(key)
-            await repo.checkpoint(
-                lease,
-                {"in_flight_count": len(active)},
-                "budget_warning",
-                "计费状态待核对。已保留额度并停止自动重试。",
-            )
 
     return OpenAIResponsesAdapter(
         api_key=SecretStr(settings.api_key.get_secret_value().strip()),

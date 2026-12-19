@@ -244,6 +244,23 @@ class Finance:
                 **args,
                 i=index,
             )
+            catalog_id = (
+                row["payload_json"].get("catalog_id")
+                if isinstance(row["payload_json"], dict)
+                else None
+            )
+            if isinstance(catalog_id, str) and not v3_eod.has_catalog(catalog_id):
+                cat_row = await one(
+                    db,
+                    """SELECT payload_json FROM v3_analysis_snapshots
+                    WHERE owner_actor_id=:o AND session_id=:s AND version=:v
+                    AND view='trace' AND window_key='__catalog__' AND ref_key=:cid AND page_no=0""",
+                    o=args["o"],
+                    s=args["s"],
+                    v=args["v"],
+                    cid=catalog_id,
+                )
+                v3_eod.register_catalog(catalog_id, cat_row["payload_json"])
         rights = row["rights_json"]
         if "sec_rights" in rights:
             from stock_assistant.platform.sources.sec_edgar import SecPolicy

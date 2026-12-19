@@ -15,8 +15,19 @@ from zoneinfo import ZoneInfo
 
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.contracts.finance_v3 import PriceBarV3, WindowV3
-from stock_assistant.modules.research.finance_market import _close, valuation_values
-from stock_assistant.modules.research.finance_math import FINANCE_CONTEXT, Fact, display, key
+from stock_assistant.modules.research.finance_market import (
+    _close,
+    _discontinuous,
+    _sessions,
+    valuation_values,
+)
+from stock_assistant.modules.research.finance_math import (
+    FINANCE_CONTEXT,
+    Fact,
+    SplitEvent,
+    display,
+    key,
+)
 from stock_assistant.modules.research.finance_metrics import _periods, fiscal_span, prior_period
 from stock_assistant.modules.research.v3_directive import topics
 from stock_assistant.modules.research.v3_evidence import resolve_leaves
@@ -574,13 +585,42 @@ def _projection(
     return ident
 
 
-def _valuation(r: Runtime, subject: str, daily: list[PriceBarV3], facts: Sequence[Fact]) -> None:
+def _valuation(
+    r: Runtime,
+    subject: str,
+    daily: list[PriceBarV3],
+    facts: Sequence[Fact],
+    splits: Sequence[SplitEvent] = (),
+) -> None:
     series = valuation_values(
-        subject, daily, [f for f in facts if f.evidence_id.startswith("sec:")]
+        subject,
+        daily,
+        [f for f in facts if f.evidence_id.startswith("sec:")],
+        splits=splits,
     )
+    for reason_code in ("adr_ratio_unverified", "split_basis_unverified"):
+        if (
+            any(val.reason == reason_code for items in series.values() for val in items)
+            and reason_code not in r.gaps
+        ):
+            r.gaps.append(reason_code)
     last = str(daily[-1].day)
     cap = series["market_cap"][-1]
     if cap.amount is not None:
+        close_ref, share_ref = (_bind(r, f) for f in cap.leaves)
+        if cap.split_factor != 1:
+            sf = cap.split_factor
+            scaled = r.values[share_ref] * Decimal(sf.numerator) / Decimal(sf.denominator)
+            share_ref = _projection(
+                r,
+                subject,
+                "split_adjusted_shares",
+                last,
+                [share_ref],
+                [scaled],
+                "百万股",
+                f"split_factor={sf.numerator}/{sf.denominator}",
+            )
         cap_id = _record(
             r,
             subject,
@@ -588,7 +628,7 @@ def _valuation(r: Runtime, subject: str, daily: list[PriceBarV3], facts: Sequenc
             "market_cap",
             "总市值",
             "multiply",
-            [_bind(r, f) for f in cap.leaves],
+            [close_ref, share_ref],
             unit="百万美元",
         )
         for metric, label in (("pe_ttm", "市盈率(PE-TTM)"), ("ps_ttm", "市销率(PS-TTM)")):
@@ -657,15 +697,14 @@ def _valuation(r: Runtime, subject: str, daily: list[PriceBarV3], facts: Sequenc
         )
         ordered = sorted((ref for ref in refs if ref in amounts), key=amounts.__getitem__)
         centers = [ordered[(len(sample) - 1) // 2], ordered[len(sample) // 2]]
-        middle = [
-            amounts[ref] * centers.count(ref) if ref in centers else Decimal(0) for ref in refs
-        ]
+        unique_centers = list(dict.fromkeys(centers))
+        middle = [amounts[ref] * centers.count(ref) for ref in unique_centers]
         total = _projection(
             r,
             subject,
             prefix + "_middle",
             last,
-            refs,
+            unique_centers,
             middle,
             "倍",
             series[prefix + "_median_5y"][-1].formula,
@@ -675,8 +714,8 @@ def _valuation(r: Runtime, subject: str, daily: list[PriceBarV3], facts: Sequenc
             subject,
             prefix + "_middle_n",
             last,
-            refs,
-            [Decimal(centers.count(ref)) for ref in refs],
+            unique_centers,
+            [Decimal(centers.count(ref)) for ref in unique_centers],
             "个",
             "two central order statistics (odd: same observation twice)",
         )
@@ -694,6 +733,7 @@ def _valuation(r: Runtime, subject: str, daily: list[PriceBarV3], facts: Sequenc
 
 def _market(r: Runtime, subject: str, bars: Sequence[PriceBarV3], facts: Sequence[Fact]) -> None:
     zone = ZoneInfo("America/New_York")
+    effective_splits: Sequence[SplitEvent] = tuple(getattr(bars, "splits", ()))
     daily = sorted(
         (
             b
@@ -705,6 +745,12 @@ def _market(r: Runtime, subject: str, bars: Sequence[PriceBarV3], facts: Sequenc
     )
     if not daily:
         return
+    calendar = _sessions(subject, "America/New_York", daily)
+    start_idx = 0
+    for idx in range(1, len(daily)):
+        if _discontinuous(daily[idx - 1].day, daily[idx].day, WindowV3.DAY, calendar):
+            start_idx = idx
+    contiguous = daily[start_idx:]
 
     def close(b: PriceBarV3) -> str:
         return _bind(
@@ -725,31 +771,31 @@ def _market(r: Runtime, subject: str, bars: Sequence[PriceBarV3], facts: Sequenc
         )
         _record(r, subject, period, metric, label, "ratio", [diff, close(begin)])
 
-    last = daily[-1]
+    last = contiguous[-1]
     for months, horizon in ((3, "3m"), (12, "1y"), (36, "3y"), (60, "5y")):
         year, month = divmod(last.day.year * 12 + last.day.month - 1 - months, 12)
         cutoff = date(year, month + 1, 1)
         cutoff = cutoff.replace(day=min(last.day.day, monthrange(year, month + 1)[1]))
-        start = next((b for b in reversed(daily) if b.day <= cutoff), None)
+        start = next((b for b in reversed(contiguous) if b.day <= cutoff), None)
         if start and (cutoff - start.day).days <= 7:
             change("return_" + horizon, "近" + horizon + "涨跌幅", last, start)
-    sample = [b for b in daily if b.day >= cutoff]
-    peak = high = trough = sample[0]
-    for day in sample:
-        if day.close > peak.close:
-            peak = day
-        if day.close / peak.close < trough.close / high.close:
-            high, trough = peak, day
-    change("max_drawdown", "区间最大回撤", trough, high)
-    change("drawdown", "当前回撤", last, peak)
+    dd_peak = dd_high = dd_trough = contiguous[0]
+    for day in contiguous:
+        if day.close > dd_peak.close:
+            dd_peak = day
+        if day.close / dd_peak.close < dd_trough.close / dd_high.close:
+            dd_high, dd_trough = dd_peak, day
+    change("max_drawdown", "最大回撤", dd_trough, dd_high)
+    change("drawdown", "当前回撤", last, dd_peak)
+    sample = [b for b in contiguous if b.day >= cutoff] or contiguous
     for metric, label, b in (
         ("close", "最新收盘价", last),
-        ("high_5y", "区间最高收盘价", peak),
+        ("high_5y", "区间最高收盘价", max(sample, key=lambda b: b.close)),
         ("low_5y", "区间最低收盘价", min(sample, key=lambda b: b.close)),
     ):
         _record(r, subject, str(b.day), metric, label, "sum", [close(b)])
     if facts:
-        _valuation(r, subject, daily, facts)
+        _valuation(r, subject, contiguous, facts, splits=effective_splits)
 
 
 def _compact(r: Runtime) -> None:

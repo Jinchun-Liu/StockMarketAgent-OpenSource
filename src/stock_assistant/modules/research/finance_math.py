@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Context, Decimal
@@ -12,6 +12,13 @@ from uuid import UUID
 from stock_assistant.contracts.research_v3 import ChartDataPointV3
 
 FINANCE_CONTEXT = Context(prec=34, rounding=ROUND_HALF_EVEN)
+
+
+@dataclass(frozen=True, slots=True)
+class SplitEvent:
+    day: date
+    numerator: Decimal
+    denominator: Decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +45,25 @@ class Fact:
 @dataclass(frozen=True, slots=True)
 class Trace:
     formula: str
-    inputs: list[ChartDataPointV3]
+    _inputs: Sequence[ChartDataPointV3] | tuple[Fact, ...]
+
+    @property
+    def inputs(self) -> list[ChartDataPointV3]:
+        if not self._inputs:
+            return []
+        if isinstance(self._inputs[0], Fact):
+            return [leaf(f, i) for i, f in enumerate(self._inputs)]  # type: ignore[arg-type]
+        return list(self._inputs)  # type: ignore[arg-type]
+
+    def evidence_ids(self) -> Iterator[str]:
+        if not self._inputs:
+            return
+        if isinstance(self._inputs[0], Fact):
+            for f in self._inputs:
+                yield f.evidence_id  # type: ignore[union-attr]
+        else:
+            for pt in self._inputs:
+                yield from pt.evidence_ids  # type: ignore[union-attr]
 
 
 type Traces = dict[str, Trace]
@@ -63,8 +88,12 @@ def display(value: Decimal) -> Decimal:
     return rounded.copy_abs() if not rounded else rounded
 
 
+def _leaf_ident(fact: Fact) -> str:
+    return key(fact.evidence_id, fact.metric_id, fact.start, fact.end, fact.value, fact.unit)
+
+
 def leaf(fact: Fact, index: int) -> ChartDataPointV3:
-    ident = key(fact.evidence_id, fact.metric_id, fact.start, fact.end, fact.value, fact.unit)
+    ident = _leaf_ident(fact)
     return ChartDataPointV3(
         schema_version="3.0",
         chart_point_id=f"input:{index}:{ident}",
@@ -104,11 +133,12 @@ def point(
     if value is not None:
         if not facts:
             raise ValueError("unbound finance calculation")
-        inputs = [leaf(fact, i) for i, fact in enumerate(facts)]
-        calc_id = "calc:" + key(ident, formula, unit, *(i.chart_point_id for i in inputs))
+        fact_tuple = tuple(facts)
+        point_ids = (f"input:{i}:{_leaf_ident(f)}" for i, f in enumerate(fact_tuple))
+        calc_id = "calc:" + key(ident, formula, unit, *point_ids)
         traces[calc_id] = Trace(
             f"{formula} | {subject} {window} {period} | HALF_EVEN(34) → {value} {unit}",
-            inputs,
+            fact_tuple,
         )
     return ChartDataPointV3(
         schema_version="3.0",

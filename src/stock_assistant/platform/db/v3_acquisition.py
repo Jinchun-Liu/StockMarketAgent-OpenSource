@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -363,8 +364,20 @@ async def freeze(
             or market != v3_eod.subject_for(session.request, grants)
         ):
             bars = []
+        captured_day = getattr(bars, "captured_day", None)
+        unadjusted = bool(getattr(bars, "post_cutoff_unadjusted", False))
+        cutoff_ny_day = cutoff.astimezone(ZoneInfo("America/New_York")).date()
+        if (
+            bars
+            and fixed
+            and captured_day is not None
+            and cutoff_ny_day < captured_day
+            and not unadjusted
+        ):
+            bars = []
+            plan["market_gap"] = "historical_split_series_unavailable"
         if plan.get("market") and not added and not bars:
-            gaps.append("source_unavailable us-eod-market")
+            gaps.append(str(plan.get("market_gap") or "source_unavailable us-eod-market"))
         plan["acquisition_gaps"] = gaps.copy()
         async with engine.begin() as db:
             await fence(db, lease)
@@ -401,6 +414,13 @@ async def freeze(
             if bars:
                 refs.extend(await v3_eod.store(db, market, bars, market_rights))
                 plan["market_rights"] = market_rights
+                market_splits = getattr(bars, "splits", ())
+                if market_splits:
+                    plan["market_splits"] = v3_eod.dump_splits(market_splits)
+                if captured_day is not None:
+                    plan["market_captured_day"] = captured_day.isoformat()
+                if unadjusted:
+                    plan["market_post_cutoff_unadjusted"] = True
             if added:
                 plan["sec"] = subjects
                 await write(

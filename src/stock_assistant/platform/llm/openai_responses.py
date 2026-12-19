@@ -341,63 +341,83 @@ class OpenAIResponsesAdapter:
             reservation = await self.reserve(maximum)
             if not reservation:
                 raise ProviderFailure("budget")
+            reconciled = False
             header = None
+
+            async def _settle(cost: Decimal, res: str = reservation) -> None:
+                nonlocal reconciled
+                reconciled = True
+                await asyncio.shield(self.settle(res, cost))
+
+            async def _hold(res: str = reservation) -> None:
+                nonlocal reconciled
+                reconciled = True
+                await asyncio.shield(self.hold(res))
+
             try:
-                await runtime.export_gate()
-                if deadline <= monotonic():
-                    raise ProviderFailure("deadline")
-                if search and (
-                    not permitted(self.model_mode, runtime.request, runtime.permissions)
-                    or historical(runtime.request)
-                    or not rights_ref()
-                ):
-                    raise PermissionError("search revoked")
-            except BaseException:
-                await self.settle(reservation, Decimal(0))
-                raise
-            try:
-                async with asyncio.timeout(deadline - monotonic()):
-                    response = await client.post(
-                        "https://api.openai.com/v1/responses",
-                        content=raw,
-                        headers={
-                            "Authorization": "Bearer " + self._key.get_secret_value(),
-                            "Content-Type": "application/json",
-                        },
-                    )
-            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
-                # The connection was never available to transmit the request.
-                await self.settle(reservation, Decimal(0))
-            except (httpx.RequestError, OSError, asyncio.CancelledError) as error:
-                # Read, write and protocol failures can follow provider acceptance.
-                # A timeout at the overall deadline has the same billing ambiguity.
-                await asyncio.shield(self.hold(reservation))
-                if isinstance(error, asyncio.CancelledError):
+                try:
+                    await runtime.export_gate()
+                    if deadline <= monotonic():
+                        raise ProviderFailure("deadline")
+                    if search and (
+                        not permitted(self.model_mode, runtime.request, runtime.permissions)
+                        or historical(runtime.request)
+                        or not rights_ref()
+                    ):
+                        raise PermissionError("search revoked")
+                except BaseException:
+                    await _settle(Decimal(0))
                     raise
-                raise ProviderFailure("AMBIGUOUS_HOLD") from None
-            else:
-                if response.is_success:
-                    try:
-                        data: dict[str, Any] = response.json()
-                        usage = data["usage"]
-                        details = usage.get("input_tokens_details")
-                        if details is not None and not isinstance(details, dict):
-                            raise ValueError
-                        cached = (details or {}).get("cached_tokens")
-                        cost = self.prices.charge(
-                            usage["input_tokens"],
-                            usage["output_tokens"],
-                            0 if cached is None else cached,
+                try:
+                    async with asyncio.timeout(deadline - monotonic()):
+                        response = await client.post(
+                            "https://api.openai.com/v1/responses",
+                            content=raw,
+                            headers={
+                                "Authorization": "Bearer " + self._key.get_secret_value(),
+                                "Content-Type": "application/json",
+                            },
                         )
-                    except (ValueError, TypeError, KeyError, AttributeError):
-                        await self.hold(reservation)
-                        raise ProviderFailure("AMBIGUOUS_HOLD") from None
-                    await self.settle(reservation, cost)
-                    return data
-                await self.settle(reservation, Decimal(0))
-                if response.status_code not in (429, 500, 502, 503, 504):
-                    raise ProviderFailure(f"permanent_http_{response.status_code}")
-                header = response.headers.get("retry-after")
+                except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+                    # The connection was never available to transmit the request.
+                    await _settle(Decimal(0))
+                except RuntimeError:
+                    # Closed client prior to transmitting the request.
+                    await _settle(Decimal(0))
+                    raise ProviderFailure("client_closed") from None
+                except (httpx.RequestError, OSError, asyncio.CancelledError) as error:
+                    # Read, write and protocol failures can follow provider acceptance.
+                    # A timeout at the overall deadline has the same billing ambiguity.
+                    await _hold()
+                    if isinstance(error, asyncio.CancelledError):
+                        raise
+                    raise ProviderFailure("AMBIGUOUS_HOLD") from None
+                else:
+                    if response.is_success:
+                        try:
+                            data: dict[str, Any] = response.json()
+                            usage = data["usage"]
+                            details = usage.get("input_tokens_details")
+                            if details is not None and not isinstance(details, dict):
+                                raise ValueError
+                            cached = (details or {}).get("cached_tokens")
+                            cost = self.prices.charge(
+                                usage["input_tokens"],
+                                usage["output_tokens"],
+                                0 if cached is None else cached,
+                            )
+                        except (ValueError, TypeError, KeyError, AttributeError):
+                            await _hold()
+                            raise ProviderFailure("AMBIGUOUS_HOLD") from None
+                        await _settle(cost)
+                        return data
+                    await _settle(Decimal(0))
+                    if response.status_code not in (429, 500, 502, 503, 504):
+                        raise ProviderFailure(f"permanent_http_{response.status_code}")
+                    header = response.headers.get("retry-after")
+            finally:
+                if not reconciled:
+                    await _hold()
             delay = _delay(header, attempt)
             if attempt >= retries or monotonic() + delay >= deadline:
                 raise ProviderFailure("transient_exhausted")
@@ -479,7 +499,14 @@ class OpenAIResponsesAdapter:
             timeout=httpx.Timeout(self.timeout, connect=10.0),
             trust_env=False,
         ) as client:
-            results = await asyncio.gather(*(search(group) for group in groups))
+            tasks = [asyncio.create_task(search(group)) for group in groups]
+            try:
+                results = await asyncio.gather(*tasks)
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
         runtime.gaps.extend(self.web_gaps)
         # Keep the first quadrant in plan order even if responses arrive out of order.
         citations: dict[str, Citation] = {}

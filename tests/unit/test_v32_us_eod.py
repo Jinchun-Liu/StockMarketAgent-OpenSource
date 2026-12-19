@@ -44,12 +44,18 @@ async def test_daily_history_five_years_order_limit_and_revisions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(_FLAG, "true")
-    start = date(2019, 12, 1)
-    days = [start + timedelta(days=n) for n in range(2060)]
+    start = date(2019, 9, 1)
+    days = [start + timedelta(days=n) for n in range((date(2025, 7, 6) - start).days + 1)]
     prices = "".join(f"{d},10,12,9,11,500\n" for d in reversed(days))
     latest = "11.5"
+    expected_ua = eod.load_versioned_config("configs/sources.yaml").data["default_http_policy"][
+        "user_agent"
+    ]
 
     def primary(request: httpx.Request) -> httpx.Response:
+        assert request.headers["User-Agent"] == expected_ua
+        if request.url.host == "query1.finance.yahoo.com":
+            return httpx.Response(404)
         assert str(request.url) == "https://stooq.com/q/d/l/?s=brk-b.us&i=d"
         assert request.extensions["timeout"]["connect"] == 5
         assert request.extensions["timeout"]["read"] == 12
@@ -58,12 +64,13 @@ async def test_daily_history_five_years_order_limit_and_revisions(
     transport = httpx.MockTransport(primary)
     bars = await eod.fetch_us_eod("XNYS:BRK.B", _CUTOFF, transport=transport)
     expected = exchange_calendars.get_calendar("XNYS").sessions_in_range(start, _CUTOFF.date())
-    assert [b.day for b in bars] == [d.date() for d in expected[-1320:]]
+    assert len(bars) == 1460
+    assert [b.day for b in bars] == [d.date() for d in expected[-1460:]]
     assert bars[-1].known_at == _CUTOFF
     assert bars[-1].close == Decimal("11.5")
     assert bars[-1].evidence_ids[0].startswith("bar:")
     assert bars[-2].day == date(2025, 7, 3)
-    assert bars[0].day < date(2020, 7, 7)
+    assert bars[0].day < date(2020, 1, 1)
     latest = "11.6"
     revised = await eod.fetch_us_eod("XNYS:BRK.B", _CUTOFF, transport=transport)
     assert revised[:-1] == bars[:-1]
@@ -76,8 +83,12 @@ async def test_yahoo_fallback_and_new_york_session_cutoff(
 ) -> None:
     monkeypatch.setenv(_FLAG, "1")
     requests: list[str] = []
+    expected_ua = eod.load_versioned_config("configs/sources.yaml").data["default_http_policy"][
+        "user_agent"
+    ]
 
     def send(request: httpx.Request) -> httpx.Response:
+        assert request.headers["User-Agent"] == expected_ua
         requests.append(str(request.url))
         if request.url.host == "stooq.com":
             if failure == "timeout":
@@ -128,11 +139,125 @@ async def test_yahoo_fallback_and_new_york_session_cutoff(
     )
     assert requests == [
         "https://stooq.com/q/d/l/?s=brk-b.us&i=d",
-        "https://query1.finance.yahoo.com/v8/finance/chart/BRK-B?range=6y&interval=1d",
+        "https://query1.finance.yahoo.com/v8/finance/chart/BRK-B?range=6y&interval=1d&events=splits",
     ]
     assert [b.day for b in bars] == [date(2025, 7, 3)]
     assert bars[0].close == Decimal("1.1")
     assert bars[0].volume == 0
+
+
+async def test_stooq_scientific_and_fractional_volumes_and_gapped_fallback_to_yahoo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(_FLAG, "true")
+    expected_ua = eod.load_versioned_config("configs/sources.yaml").data["default_http_policy"][
+        "user_agent"
+    ]
+    # Part 1: Contiguous Stooq CSV with fractional and scientific split-adjusted volumes
+    # plus Yahoo split events captured alongside.
+    split_ts_2021 = int(datetime(2021, 7, 20, 14, tzinfo=UTC).timestamp())
+    split_ts_2024 = int(datetime(2024, 6, 10, 14, tzinfo=UTC).timestamp())
+    future_split_ts = int(datetime(2025, 8, 1, 14, tzinfo=UTC).timestamp())
+
+    def contiguous_stooq(request: httpx.Request) -> httpx.Response:
+        assert request.headers["User-Agent"] == expected_ua
+        if request.url.host == "stooq.com":
+            # 2025-07-01, 2025-07-02, 2025-07-03, (July 4 closed), 2025-07-07 -> contiguous XNYS!
+            csv_body = (
+                _HEADER
+                + "2025-07-01,100,105,99,102,12345678.5\n"
+                + "2025-07-02,102,106,101,104,12345679.5\n"
+                + "2025-07-03,104,108,103,107,1.54e+09\n"
+                + "2025-07-07,107,110,106,109,987654.25\n"
+            )
+            return httpx.Response(200, text=csv_body)
+        result = {
+            "meta": {"currency": "USD", "symbol": "NVDA"},
+            "timestamp": [],
+            "events": {
+                "splits": {
+                    str(split_ts_2021): {"date": split_ts_2021, "numerator": 4, "denominator": 1},
+                    str(split_ts_2024): {"date": split_ts_2024, "numerator": 10, "denominator": 1},
+                    str(future_split_ts): {
+                        "date": future_split_ts,
+                        "numerator": 2,
+                        "denominator": 1,
+                    },
+                }
+            },
+            "indicators": {"quote": [{}]},
+        }
+        return httpx.Response(200, json={"chart": {"result": [result], "error": None}})
+
+    bars = await eod.fetch_us_eod(
+        "XNAS:NVDA", _CUTOFF, transport=httpx.MockTransport(contiguous_stooq)
+    )
+    assert [b.day for b in bars] == [
+        date(2025, 7, 1),
+        date(2025, 7, 2),
+        date(2025, 7, 3),
+        date(2025, 7, 7),
+    ]
+    # HALF_EVEN rounding + plain fixed-point integral serialization
+    assert [b.volume for b in bars] == [
+        Decimal(12345678),
+        Decimal(12345680),
+        Decimal(1540000000),
+        Decimal(987654),
+    ]
+    assert "e" not in str(bars[2].volume).lower()
+    splits = getattr(bars, "splits", ())
+    assert [(s.day, s.numerator, s.denominator) for s in splits] == [
+        (date(2021, 7, 20), Decimal(4), Decimal(1)),
+        (date(2024, 6, 10), Decimal(10), Decimal(1)),
+    ]
+
+    # Part 2: Discontinuous Stooq series (missing interior XNYS trading day 2025-07-02)
+    # must fall back to contiguous Yahoo Chart v8 series!
+    def gapped_stooq_then_yahoo(request: httpx.Request) -> httpx.Response:
+        assert request.headers["User-Agent"] == expected_ua
+        if request.url.host == "stooq.com":
+            return httpx.Response(
+                200,
+                text=(
+                    _HEADER
+                    + "2025-07-01,100,105,99,102,1000\n"
+                    # 2025-07-02 missing!
+                    + "2025-07-03,104,108,103,107,1000\n"
+                    + "2025-07-07,107,110,106,109,1000\n"
+                ),
+            )
+        yahoo_days = [datetime(2025, 7, d, 14, tzinfo=UTC) for d in (1, 2, 3, 7)]
+        quote = {
+            "open": [100, 102, 104, 107],
+            "high": [105, 106, 108, 110],
+            "low": [99, 101, 103, 106],
+            "close": [102, 104, 107, 109],
+            "volume": [5000, 6000, 7000, 8000],
+        }
+        result = {
+            "meta": {"currency": "USD", "symbol": "NVDA"},
+            "timestamp": [int(d.timestamp()) for d in yahoo_days],
+            "events": {
+                "splits": {
+                    str(split_ts_2024): {"date": split_ts_2024, "numerator": 10, "denominator": 1}
+                }
+            },
+            "indicators": {"quote": [quote]},
+        }
+        return httpx.Response(200, json={"chart": {"result": [result], "error": None}})
+
+    fallback_bars = await eod.fetch_us_eod(
+        "XNAS:NVDA", _CUTOFF, transport=httpx.MockTransport(gapped_stooq_then_yahoo)
+    )
+    assert [b.day for b in fallback_bars] == [
+        date(2025, 7, 1),
+        date(2025, 7, 2),
+        date(2025, 7, 3),
+        date(2025, 7, 7),
+    ]
+    assert [b.volume for b in fallback_bars] == [5000, 6000, 7000, 8000]
+    assert len(getattr(fallback_bars, "splits", ())) == 1
 
 
 async def test_market_both_sources_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:

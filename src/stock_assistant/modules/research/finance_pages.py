@@ -1,7 +1,7 @@
 """Shared constructors for frozen pages and aggregate-only calibration."""
 
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import datetime
 from decimal import Decimal, localcontext
 from typing import Any
@@ -94,6 +94,7 @@ def batches(
     optional_refs: Iterable[str] = (),
     source_limit: int = _MAX_SOURCES,
     point_limit: int = 1024,
+    source_costs: Mapping[str, int] | None = None,
 ) -> Iterator[tuple[list[f.MetricSeriesV3], list[f.AnalysisSourceV3]]]:
     """Pack whole series when possible, reserving space for metadata and a cursor."""
     pending = deque(series)
@@ -105,6 +106,8 @@ def batches(
     count = stat_count
 
     def cost(ref: str) -> int:
+        if source_costs is not None and ref in source_costs:
+            return source_costs[ref]
         return len(sources[ref].model_dump_json().encode()) + 1
 
     for ref in dict.fromkeys(refs):

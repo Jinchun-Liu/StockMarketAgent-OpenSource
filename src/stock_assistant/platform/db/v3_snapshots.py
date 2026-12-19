@@ -3,6 +3,7 @@
 import json
 import secrets
 from collections import defaultdict
+from collections.abc import Iterable, Iterator
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -13,7 +14,7 @@ from stock_assistant.common.errors import ApplicationError, ErrorCode
 from stock_assistant.contracts import finance_v3 as f
 from stock_assistant.contracts import research_v3 as v
 from stock_assistant.modules.research import finance_lab, finance_market, finance_metrics
-from stock_assistant.modules.research.finance_math import Trace, Traces, key
+from stock_assistant.modules.research.finance_math import SplitEvent, Trace, Traces, key
 from stock_assistant.modules.research.finance_pages import batches, overview, page
 from stock_assistant.modules.research.v3_corpus import visible_disclosures
 from stock_assistant.modules.research.v3_directive import resolve_directive
@@ -26,7 +27,180 @@ from stock_assistant.platform.db.v3_transactions import Lease, rows, write
 from stock_assistant.platform.sources import us_eod_market as eod
 from stock_assistant.platform.sources.sec_edgar import SecPolicy
 
-type Pages = list[tuple[str, f.AnalysisPageV3]]
+type Pages = Iterable[tuple[str, f.AnalysisPageV3]]
+
+
+class SnapshotPages:
+    """Materialize non-trace pages and stream trace pages on demand to bound heap."""
+
+    def __init__(
+        self,
+        pages: list[tuple[str, f.AnalysisPageV3]],
+        traces: Traces,
+        sources: dict[str, f.AnalysisSourceV3],
+        *,
+        calculations: list[v.CalculationTraceV3] = (),  # type: ignore[assignment]
+        subject: str,
+        as_of: datetime,
+        authenticity: str,
+        sid: UUID,
+        version: int,
+    ) -> None:
+        self._pages = pages
+        self._traces = traces
+        self._sources = sources
+        self._calculations = list(calculations)
+        self._subject = subject
+        self._as_of = as_of
+        self._authenticity = authenticity
+        self._sid = sid
+        self._version = version
+        self._source_costs: dict[str, int] = {}
+
+    @property
+    def has_traces(self) -> bool:
+        return bool(self._traces or self._calculations)
+
+    @property
+    def evidence_refs(self) -> set[str]:
+        refs = {src.evidence_id for _, p in self._pages for src in p.sources}
+        for trace in self._traces.values():
+            refs.update(trace.evidence_ids())
+        if self._calculations:
+            registered = {c.calculation_id: c for c in self._calculations}
+            refs.update(resolve_leaves(registered, registered))
+        return refs
+
+    def catalog_sources(self, refs: Iterable[str]) -> list[dict[str, Any]]:
+        return [
+            json.loads(self._sources[eid].model_dump_json()) for eid in refs if eid in self._sources
+        ]
+
+    def catalog_meta(self) -> dict[str, Any]:
+        if not self._pages:
+            return {}
+        return dict(
+            json.loads(
+                self._pages[0][1].model_dump_json(
+                    include={"session_id", "version", "as_of", "data_authenticity"}
+                )
+            )
+        )
+
+    def _iter_calculation_traces(self, emitted: set[str]) -> Iterator[tuple[str, Trace]]:
+        if not self._calculations:
+            return
+        registered = {c.calculation_id: c for c in self._calculations}
+        for calc in self._calculations:
+            inputs = []
+            for n, (ref, amount) in enumerate(
+                zip(calc.operand_evidence_ids, calc.operands, strict=True)
+            ):
+                leaves = resolve_leaves(registered, [ref])
+                projection = calc.operator == "sum" and calc.scope != "consolidated"
+                operation = "projection.v1" if projection else "identity.v1"
+                identity = ref
+                if ref not in registered:
+                    if projection:
+                        identity = (
+                            operation + ":" + key(ref, amount, calc.unit, calc.period, calc.scope)
+                        )
+                    else:
+                        identity = operation + ":" + key(ref, amount, calc.unit, calc.period)
+                pt = v.ChartDataPointV3(
+                    schema_version="3.0",
+                    chart_point_id=f"input:{n}:{key(ref)}",
+                    label="统计贡献值 " + ref if projection else ref,
+                    unit=calc.unit,
+                    period=calc.period,
+                    value=amount,
+                    evidence_ids=leaves if len(leaves) <= 128 else [leaves[0], leaves[-1]],
+                    calculation_id=identity,
+                    known_at=max(self._sources[e].known_at for e in leaves),
+                )
+                inputs.append(pt)
+                if (
+                    ref not in registered
+                    and identity not in emitted
+                    and identity not in self._traces
+                ):
+                    emitted.add(identity)
+                    rule = f" {calc.scope}" if projection else ""
+                    yield identity, Trace(f"{operation}{rule} {ref} → {amount}", [pt])
+            if calc.calculation_id not in self._traces:
+                emitted.add(calc.calculation_id)
+                yield (
+                    calc.calculation_id,
+                    Trace(
+                        f"{calc.operator}@3.0 {calc.scope} {calc.period}"
+                        f" → {calc.result} {calc.unit}",
+                        inputs,
+                    ),
+                )
+
+    def _build_trace_pages(self, ref: str, trace: Trace) -> Iterator[tuple[str, f.AnalysisPageV3]]:
+        inputs_all = trace.inputs
+        overhead = len(trace.formula.encode())
+        for pos in range(0, len(inputs_all), 256):
+            inputs = inputs_all[pos : pos + 256]
+            for pt in inputs:
+                for eid in pt.evidence_ids:
+                    if eid not in self._source_costs:
+                        self._source_costs[eid] = (
+                            len(self._sources[eid].model_dump_json().encode()) + 1
+                        )
+            series = [
+                f.MetricSeriesV3(
+                    schema_version="3.1",
+                    panel_id="trace",
+                    subject_ref=inputs[0].series or self._subject or "report",
+                    metric_id="inputs",
+                    label="计算输入",
+                    unit="source",
+                    window=f.WindowV3.SAMPLE,
+                    plot="table",
+                    role="value",
+                    points=inputs,
+                )
+            ]
+            for data, linked in batches(
+                series,
+                self._sources,
+                [],
+                overhead=overhead,
+                source_costs=self._source_costs,
+            ):
+                available = bool(linked or any(not p.is_missing for s in data for p in s.points))
+                reasons = [] if available else ["source_unavailable"]
+                yield (
+                    "",
+                    page(
+                        "trace",
+                        self._as_of,
+                        self._authenticity,
+                        sid=self._sid,
+                        version=self._version,
+                        series=data,
+                        sources=linked,
+                        gaps=reasons,
+                        status="unavailable"
+                        if not available
+                        else "partial"
+                        if reasons
+                        else "ready",
+                        calculation_id=ref,
+                        formula=trace.formula,
+                    ),
+                )
+
+    def __iter__(self) -> Iterator[tuple[str, f.AnalysisPageV3]]:
+        yield from self._pages
+        emitted: set[str] = set()
+        for ref, trace in self._iter_calculation_traces(emitted):
+            yield from self._build_trace_pages(ref, trace)
+        for ref, trace in self._traces.items():
+            if ref not in emitted:
+                yield from self._build_trace_pages(ref, trace)
 
 
 def _source(item: v.EvidenceDrilldownV3) -> f.AnalysisSourceV3:
@@ -123,8 +297,12 @@ async def prepare(
     candles = [
         b for p in lab if p.market and p.market.subject_ref == subject for b in p.market.bars
     ]
+    eod_splits: tuple[SplitEvent, ...] = ()
+    eod_reason = ""
     if not template:
         candles = await v3_eod.sealed(db, lease, at)
+        eod_splits = tuple(getattr(candles, "splits", ()))
+        eod_reason = str(getattr(candles, "gap_reason", ""))
         if candles:
             template = f.MarketSeriesV3(
                 schema_version="3.1",
@@ -133,7 +311,7 @@ async def prepare(
                 currency="USD",
                 timezone="America/New_York",
                 interval="day",
-                adjustment="raw",
+                adjustment="split",
                 adjustment_version=eod.PARSER,
                 bars=candles[:1],
             )
@@ -178,7 +356,7 @@ async def prepare(
                     )
                 ],
             )
-    pages: Pages = []
+    pages: list[tuple[str, f.AnalysisPageV3]] = []
     filing_refs: dict[str, list[str]] = {}
     for fact in facts:
         if fact.url:
@@ -209,7 +387,9 @@ async def prepare(
             sources,
             refs or [],
             overhead=overhead,
-            optional_refs=(ref for url in urls for ref in filing_refs.get(url, ())),
+            optional_refs=()
+            if eod_page
+            else (ref for url in urls for ref in filing_refs.get(url, ())),
             source_limit=511 if eod_page else 512,
             point_limit=1023 if eod_page else 1024,
         )
@@ -262,46 +442,6 @@ async def prepare(
     )
     for start in range(0, max(1, len(memo)), 256):
         add("memo", refs=memo[start : start + 256])
-    registered = {c.calculation_id: c for c in report.calculations}
-    for calc in report.calculations:
-        inputs = []
-        for n, (ref, amount) in enumerate(
-            zip(calc.operand_evidence_ids, calc.operands, strict=True)
-        ):
-            leaves = resolve_leaves(registered, [ref])
-            projection = calc.operator == "sum" and calc.scope != "consolidated"
-            operation = "projection.v1" if projection else "identity.v1"
-            identity = ref
-            if ref not in registered:
-                if projection:
-                    identity = (
-                        operation + ":" + key(ref, amount, calc.unit, calc.period, calc.scope)
-                    )
-                else:
-                    identity = operation + ":" + key(ref, amount, calc.unit, calc.period)
-            inputs.append(
-                v.ChartDataPointV3(
-                    schema_version="3.0",
-                    chart_point_id=f"input:{n}:{key(ref)}",
-                    label="统计贡献值 " + ref if projection else ref,
-                    unit=calc.unit,
-                    period=calc.period,
-                    value=amount,
-                    # Large child aggregates have their own paged trace. One
-                    # parent point cannot inline an entire five-year sample.
-                    evidence_ids=leaves if len(leaves) <= 128 else [leaves[0], leaves[-1]],
-                    calculation_id=identity,
-                    known_at=max(sources[e].known_at for e in leaves),
-                )
-            )
-            if ref not in registered:
-                rule = f" {calc.scope}" if projection else ""
-                traces.setdefault(
-                    identity, Trace(f"{operation}{rule} {ref} → {amount}", [inputs[-1]])
-                )
-        traces[calc.calculation_id] = Trace(
-            f"{calc.operator}@3.0 {calc.scope} {calc.period} → {calc.result} {calc.unit}", inputs
-        )
     for view in ("fundamentals", "peers"):
         for window in (f.WindowV3.FY, f.WindowV3.QUARTER, f.WindowV3.YTD, f.WindowV3.TTM):
             metrics, gaps = (
@@ -312,6 +452,7 @@ async def prepare(
             if view == "fundamentals" and window == f.WindowV3.FY:
                 add("overview", series=overview(metrics), refs=memo[:128])
             add(view, window, series=metrics, gaps=gaps)
+            del metrics
     if not lab:
         add("lab", gaps=["not_applicable"])
     for result in lab:
@@ -336,7 +477,7 @@ async def prepare(
             )
         )
     calendar = None
-    reason = "market_display_not_granted"
+    reason = eod_reason or "market_display_not_granted"
     if not template and subject == "XSHG:603986":
         template, calendar, reason = await v3_market_bars.daily(db, lease, at)
         if template:
@@ -419,6 +560,7 @@ async def prepare(
             events=events,
             calendar=calendar,
             facts=[fact for fact in facts if fact.subject_ref == subject],
+            splits=eod_splits,
         )
         if not bars:
             add("market", interval, gaps=gaps)
@@ -439,29 +581,24 @@ async def prepare(
                 series=list(aligned.values()),
                 gaps=gaps,
             )
-    for ref, trace in traces.items():
-        for pos in range(0, len(trace.inputs), 128):
-            inputs = trace.inputs[pos : pos + 128]
-            add(
-                "trace",
-                calculation_id=ref,
-                formula=trace.formula,
-                series=[
-                    f.MetricSeriesV3(
-                        schema_version="3.1",
-                        panel_id="trace",
-                        subject_ref=inputs[0].series or subject or "report",
-                        metric_id="inputs",
-                        label="计算输入",
-                        unit="source",
-                        window=f.WindowV3.SAMPLE,
-                        plot="table",
-                        role="value",
-                        points=inputs,
-                    )
-                ],
-            )
-    return pages
+            del aligned
+        del bars, indicators
+    candles = []
+    facts = []
+    bound.clear()
+    filing_refs.clear()
+    events.clear()
+    return SnapshotPages(
+        pages,
+        traces,
+        sources,
+        calculations=report.calculations,
+        subject=subject,
+        as_of=at,
+        authenticity=report.data_authenticity,
+        sid=sid,
+        version=report.version,
+    )
 
 
 async def _bind_bars(
@@ -562,7 +699,36 @@ VALUES(:id,:source,:doc,1,:version,:at,:at,:first,:last,:subject,:rights,0)
 
 async def save(db: AsyncConnection, lease: Lease, report: v.ReportVersionV3, pages: Pages) -> None:
     args = dict(o=lease.principal.actor_id, s=report.session_id, v=report.version)
-    refs = {src.evidence_id for _, p in pages for src in p.sources}
+    has_traces = False
+    cat_sources: list[dict[str, Any]] = []
+    cat_meta: dict[str, Any] = {}
+    if isinstance(pages, SnapshotPages):
+        refs = pages.evidence_refs
+        has_traces = pages.has_traces
+        if has_traces:
+            cat_sources = pages.catalog_sources(refs)
+            cat_meta = pages.catalog_meta()
+        stream: Iterator[tuple[str, f.AnalysisPageV3]] = iter(pages)
+    else:
+        materialized = list(pages)
+        refs = {src.evidence_id for _, p in materialized for src in p.sources}
+        has_traces = any(p.view == "trace" for _, p in materialized)
+        if has_traces:
+            seen_sources: dict[str, dict[str, Any]] = {}
+            for _, p in materialized:
+                for src in p.sources:
+                    if src.evidence_id not in seen_sources:
+                        seen_sources[src.evidence_id] = json.loads(src.model_dump_json())
+            cat_sources = list(seen_sources.values())
+            if materialized:
+                cat_meta = dict(
+                    json.loads(
+                        materialized[0][1].model_dump_json(
+                            include={"session_id", "version", "as_of", "data_authenticity"}
+                        )
+                    )
+                )
+        stream = iter(materialized)
     await write(
         db,
         """INSERT INTO v3_report_evidence(owner_actor_id,session_id,version,evidence_id)
@@ -571,21 +737,58 @@ async def save(db: AsyncConnection, lease: Lease, report: v.ReportVersionV3, pag
         refs=sorted(refs),
     )
     counters: dict[tuple[str, str, str], int] = defaultdict(int)
-    batch = []
+    batch: list[dict[str, Any]] = []
+    batch_bytes = 0
     secret = secrets.token_hex(32)
-    for window, p in pages:
+    sec_digest = SecPolicy().digest
+    catalog = v3_eod.build_trace_catalog(cat_sources, meta=cat_meta) if has_traces else None
+    cat_sources.clear()
+
+    async def flush() -> None:
+        nonlocal batch_bytes
+        await write(
+            db,
+            """INSERT INTO v3_analysis_snapshots
+            (owner_actor_id,session_id,version,view,window_key,ref_key,page_no,
+            payload_json,formula_version,rights_json,logical_bytes)
+            SELECT :o,:s,:v,view,w,r,n,CAST(payload AS jsonb),'3.1',rights,size
+            FROM jsonb_to_recordset(CAST(:j AS jsonb))
+            AS x(view text,w text,r text,n integer,payload text,size bigint,rights jsonb)""",
+            **args,
+            j=json.dumps(batch, ensure_ascii=False),
+        )
+        batch.clear()
+        batch_bytes = 0
+
+    if catalog is not None:
+        cat_payload = v3_eod.pack_catalog(catalog)
+        cat_size = len(cat_payload.encode())
+        batch.append(
+            dict(
+                view="trace",
+                w="__catalog__",
+                r=catalog.catalog_id,
+                n=0,
+                payload=cat_payload,
+                size=cat_size,
+                rights=dict(cursor_key=secret, plugins=[]),
+            )
+        )
+        batch_bytes += cat_size
+
+    for window, p in stream:
         ref = p.calculation_id or ""
         coord = p.view, window, ref
-        payload = p.model_dump_json(exclude={"has_more", "next_cursor"})
-        size = len(payload.encode())
-        if size >= 1_000_000:
+        raw_payload = p.model_dump_json(exclude={"has_more", "next_cursor"})
+        raw_size = len(raw_payload.encode())
+        if raw_size >= 1_000_000:
             raise ApplicationError(ErrorCode.PAYLOAD_TOO_LARGE, "Analysis page exceeds limit")
-        if (
-            p.view == "trace"
-            and size >= 8192
-            and any(src.source_id == eod.SOURCE_ID for src in p.sources)
-        ):
-            payload = v3_eod.pack_trace(payload)
+        payload = (
+            v3_eod.pack_trace(raw_payload, catalog=catalog if p.view == "trace" else None)
+            if raw_size >= 512
+            else raw_payload
+        )
+        size = len(payload.encode())
         plugins = []
         if p.series or p.market:
             plugins.append("calc-visualization")
@@ -597,7 +800,7 @@ async def save(db: AsyncConnection, lease: Lease, report: v.ReportVersionV3, pag
             plugins.append("financials-market")
         rights = dict(cursor_key=secret, plugins=plugins)
         if any(src.kind == "official_filing" for src in p.sources):
-            rights["sec_rights"] = SecPolicy().digest
+            rights["sec_rights"] = sec_digest
         batch.append(
             dict(
                 view=p.view,
@@ -609,17 +812,9 @@ async def save(db: AsyncConnection, lease: Lease, report: v.ReportVersionV3, pag
                 rights=rights,
             )
         )
+        batch_bytes += size
         counters[coord] += 1
-        if len(batch) >= 100 or p is pages[-1][1]:
-            await write(
-                db,
-                """INSERT INTO v3_analysis_snapshots
-                (owner_actor_id,session_id,version,view,window_key,ref_key,page_no,
-                payload_json,formula_version,rights_json,logical_bytes)
-                SELECT :o,:s,:v,view,w,r,n,CAST(payload AS jsonb),'3.1',rights,size
-                FROM jsonb_to_recordset(CAST(:j AS jsonb))
-                AS x(view text,w text,r text,n integer,payload text,size bigint,rights jsonb)""",
-                **args,
-                j=json.dumps(batch, ensure_ascii=False),
-            )
-            batch.clear()
+        if len(batch) >= 100 or batch_bytes >= 350_000:
+            await flush()
+    if batch:
+        await flush()
