@@ -426,3 +426,31 @@ it("renders [20-F · N] and [6-K] badges in MemoClaim for ADR official filings",
   fireEvent.click(screen.getByText("[6-K]"));
   expect(openSource).toHaveBeenLastCalledWith("tsm3");
 });
+
+it("deduplicates multi-year daily market_data bars into a single grouped citation pill", () => {
+  const openSource = vi.fn();
+  const sources: Schema["AnalysisSourceV3"][] = ["2024-05-30", "2024-05-31", "2026-12-18"].map((day) => ({
+    schema_version: "3.1",
+    kind: "market_data",
+    source_id: "us-eod-market",
+    title: "XNAS:NVDA",
+    evidence_id: "bar:XNAS:NVDA:" + day,
+    locator: day,
+    known_at: as_of,
+    retrieved_at: as_of,
+    disclosed_at: day + "T21:00:00Z",
+    url: null,
+  }));
+  const section = report.sections_full[0]!;
+  const claim = { ...block, evidence_ids: sources.map((s) => s.evidence_id) };
+  render(<FinanceContext.Provider value={{ sources, openSource }}>
+    <Reader report={{ ...report, sections_full: [{ ...section, plain_blocks: [claim] }] }} onOpen={vi.fn()} onTrack={vi.fn()} />
+  </FinanceContext.Provider>);
+  expect(screen.getAllByRole("button", { name: /核查引用/ })).toHaveLength(1);
+  fireEvent.click(screen.getByText("[XNAS:NVDA · 3]"));
+  expect(openSource).toHaveBeenLastCalledWith([
+    "bar:XNAS:NVDA:2024-05-30",
+    "bar:XNAS:NVDA:2024-05-31",
+    "bar:XNAS:NVDA:2026-12-18",
+  ]);
+});

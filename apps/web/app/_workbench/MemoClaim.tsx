@@ -39,6 +39,9 @@ function reference(source: AnalysisSourceV3) {
       label: form, name: "SEC " + form,
     };
   }
+  if (kind === "market_data") {
+    return { key: [kind, source_id, title], label: title, name: "行情" };
+  }
   return { key: [kind, source_id, title, url, disclosed_at], label: title, name: title };
 }
 
