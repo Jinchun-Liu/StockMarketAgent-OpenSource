@@ -1,11 +1,27 @@
 import type { components } from "../../lib/api/openapi.generated";
+import { formatDisplayNumber } from "./MemoClaim";
 
 type Schema = components["schemas"];
 type Report = Schema["ReportVersionV3"];
 type Trace = Schema["CalculationTraceV3"];
 
+const scopeLabels: Record<string, string> = {
+  consolidated: "合并口径",
+  custom: "官方披露与联网资讯",
+  authorized_all: "全部获授权来源",
+  official_disclosures_only: "仅官方披露",
+  attachments_only: "仅上传材料",
+};
+
+export function displayScope(scope: string) {
+  return scopeLabels[scope] ?? scope;
+}
+
 export function financialValue(value: string) {
-  return /^[-+]?0(?:\.0+)?$/.test(value) ? "0.0" : value;
+  if (/^[-+]?0(?:\.0+)?$/.test(value)) return "0.0";
+  const clean = value.trim().replace(/,/g, "");
+  if (/^[+−-]?\d+\.\d{3,}$/.test(clean)) return formatDisplayNumber(clean, { commas: false });
+  return value;
 }
 
 function formula(trace: Trace) {

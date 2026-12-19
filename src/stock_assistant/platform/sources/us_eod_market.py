@@ -125,6 +125,17 @@ def _stooq(data: bytes) -> Iterator[tuple[date, list[object]]]:
         yield day, [row[name.title()] for name in _FIELDS]
 
 
+def _yahoo_price(value: object) -> object:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        return value
+    with localcontext(FINANCE_CONTEXT):
+        rounded = value.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN).normalize()
+        exponent = rounded.as_tuple().exponent
+        if isinstance(exponent, int) and exponent > 0:
+            return rounded.quantize(Decimal(1))
+        return rounded
+
+
 def _yahoo_payload(
     data: bytes, ticker: str, as_of: datetime
 ) -> tuple[list[tuple[date, list[object]]], tuple[SplitEvent, ...]]:
@@ -164,7 +175,8 @@ def _yahoo_payload(
                 continue
             try:
                 day = datetime.fromtimestamp(stamp, _NEW_YORK).date()
-                values = [quote[name][i] for name in _FIELDS]
+                raw_values = [quote[name][i] for name in _FIELDS]
+                values = [*(_yahoo_price(v) for v in raw_values[:4]), raw_values[4]]
             except (IndexError, KeyError, TypeError, OSError, OverflowError, ValueError):
                 continue
             rows_out.append((day, values))

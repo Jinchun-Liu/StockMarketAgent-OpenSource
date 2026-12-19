@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useState } from "react";
 import { Chart } from "./Charts";
+import { formatDisplayNumber } from "./MemoClaim";
 import { financePanel, priceWindow, valuationData } from "./MemoPlotData";
 import type { AnalysisPageV3, FinancePoint, Report } from "./financeTypes";
 import { MarketChart, Plot } from "./plots";
@@ -59,8 +60,8 @@ function Valuation({ day, week, report, onPoint }: Props) {
       <h3>5 年历史估值分位</h3>
       {summaries.map(({ label, rank, median }) => <div className="memo-percentile" key={label}>
         <strong>{label}</strong>
-        {rank && numberOf(rank) !== null && <button type="button" onClick={() => onPoint(rank)}>5Y 分位 {raw(rank)}</button>}
-        {median && numberOf(median) !== null && <button type="button" onClick={() => onPoint(median)}>中位数 {raw(median)}</button>}
+        {rank && numberOf(rank) !== null && <button type="button" onClick={() => onPoint(rank)}>5Y 分位 {formatDisplayNumber(raw(rank))}</button>}
+        {median && numberOf(median) !== null && <button type="button" onClick={() => onPoint(median)}>中位数 {formatDisplayNumber(raw(median))}</button>}
       </div>)}
     </div>
     <Plot panel={{ id: "valuation", title: "PE-TTM 与 PS-TTM 历史走势", series }} onPoint={onPoint} />

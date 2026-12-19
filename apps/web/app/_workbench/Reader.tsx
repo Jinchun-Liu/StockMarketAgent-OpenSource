@@ -11,7 +11,7 @@ import { cutoff, EvidenceDrawer, type EvidenceTarget, type ReadingAnchor } from 
 import { explain } from "./financePresentation";
 import { useFinance } from "./FinanceContext";
 import { CompareDialog, ExportDialog } from "./ReaderTools";
-import { financialValue, Methods, Scores } from "./ReaderValues";
+import { displayScope, financialValue, Methods, Scores } from "./ReaderValues";
 import "./Reader.css";
 
 type Report = Schema["ReportVersionV3"];
@@ -172,12 +172,12 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
         </div>
         <p className="rr-meta">
           {historical && (report.subjects?.map(subject => subject.display_name).join("、") || "未指定标的") + " · "}
-          {report.scope} · 截止 {cutoff(report.as_of)}（上海）
+          {displayScope(report.scope)} · 截止 {cutoff(report.as_of)}（上海）
         </p>
       </div>
     </header>
     {visuals.snapshot}
-    {(!!summary.metrics.length || ratioChange?.result != null) && <div className="rr-reader-column">
+    {!visuals.hasSnapshot && (!!summary.metrics.length || ratioChange?.result != null) && <div className="rr-reader-column">
       {!!summary.metrics.length && <div className="rr-metrics">
         {summary.metrics.slice(0, 3).map((metric) => {
           const value = financialValue(metric.value);
@@ -185,14 +185,14 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
             inspect({ ...metric, ref: { schema_version, metric_id: metric.metric_id } }, event.currentTarget)}>
             <span>{metric.label}</span>
             <strong>{metric.direction === "up" && !/^[+-]/.test(value) && value !== "0.0" ? "+" : ""}{value}<small>{metric.unit}</small></strong>
-            <span>{metric.period} · {directions[metric.direction]}</span>
+            <span>{metric.direction === "unknown" ? metric.period : `${metric.period} · ${directions[metric.direction]}`}</span>
           </button>;
         })}
       </div>}
       {ratioChange?.result != null && <button className="quiet rr-change" onClick={(event) => {
         select(undefined);
         setTarget({ anchor: event.currentTarget, ids: ratioChange.operand_evidence_ids, calculation: ratioChange });
-      }}>{ratioChange.period} · {ratioChange.scope} · 变动 {financialValue(ratioChange.result)} {ratioChange.unit}</button>}
+      }}>{ratioChange.period} · {displayScope(ratioChange.scope)} · 变动 {financialValue(ratioChange.result)} {ratioChange.unit}</button>}
     </div>}
     {!!report.sections_full.length && <>
       <nav className="rr-tools rr-reader-column" aria-label="报告目录">

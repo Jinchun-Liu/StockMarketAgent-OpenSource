@@ -181,6 +181,18 @@ class ProviderFailure(RuntimeError):
     """Safe category, never the response body or credentials."""
 
 
+def _clean_web_fragment(fragment: str) -> str:
+    text = re.sub(r"\(\s*\[[^\]]*\]\([^)]*\)?\s*\)?", " ", fragment)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)?", r"\1", text)
+    text = re.sub(r"https?://\S+", " ", text)
+    text = re.sub(r"\|(?:\s*:?-{2,}:?\s*\|)+", " ", text)
+    text = re.sub(r"(?:^|\s)#{1,6}\s*", " ", text)
+    text = re.sub(r"\*{1,3}([^*]+)\*{1,3}", r"\1", text)
+    text = re.sub(r"\s*\|+\s*", " · ", text)
+    text = " ".join(text.split())
+    return text.rstrip("([·-")
+
+
 def _parse_output(
     data: dict[str, Any],
     web: list[Citation] | None = None,
@@ -236,9 +248,7 @@ def _parse_output(
                                     fragment = part["text"][
                                         max(0, row.start - 240) : min(row.end, row.start + 240)
                                     ]
-                                    summary = " ".join(
-                                        re.sub(r"https?://\S+", "", fragment).split()
-                                    )
+                                    summary = _clean_web_fragment(fragment)
                                     excerpt = _sanitize(
                                         f"【{quadrant}】{row.title[:128]} {summary}"
                                     )

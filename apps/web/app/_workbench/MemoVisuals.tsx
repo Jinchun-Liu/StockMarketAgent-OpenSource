@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useFinance } from "./FinanceContext";
 import { MemoCharts } from "./MemoCharts";
-import { MemoSnapshot } from "./MemoSnapshot";
+import { MemoSnapshot, hasMemoSnapshotData } from "./MemoSnapshot";
 import { MemoComparison, MemoTimeline } from "./MemoTables";
 import type { Report } from "./financeTypes";
 import "./MemoVisuals.css";
@@ -14,16 +14,17 @@ export function useMemoVisuals(report: Report, professional: boolean) {
   const memo = finance?.memo;
   const slots = new Map<number, ReactNode[]>();
   const after = (_section: Section, index: number) => slots.get(index);
-  if (!memo || !finance) return {after, toggle: null, snapshot: null, tail: null};
+  if (!memo || !finance) return {after, toggle: null, snapshot: null, tail: null, hasSnapshot: false};
   const {pages, pending, onImport, retry} = memo;
+  const hasSnapshot = hasMemoSnapshotData(pages, report);
   const find = (anchor: string, title: RegExp) =>
     report.sections_full.findIndex(s => s.anchor === anchor || title.test(s.title));
   function put(index: number, content: ReactNode) {
     slots.set(index, [...slots.get(index) ?? [], content]);
   }
   const growth = find("bull_drivers", /看多|多头/);
-  const quality = find("financial_quality", /财务质量/);
-  const valuation = find("valuation_boundary", /估值边界/);
+  const quality = find("financial_quality", /财务质量|盈利质量/);
+  const valuation = find("valuation_boundary", /估值/);
   if (expanded) {
     const chart = (kind: "price" | "growth" | "quality" | "valuation") =>
       <MemoCharts key={kind} kind={kind} report={report} {...pages} onPoint={finance.openSource} onImport={onImport}/>;
@@ -37,9 +38,9 @@ export function useMemoVisuals(report: Report, professional: boolean) {
     put(valuation >= 0 ? valuation : quality >= 0 ? quality : growth, chart("valuation"));
   }
   put(find("bear_risks", /看空|空头/), <MemoComparison key="comparison" report={report} professional={professional}/>);
-  put(find("catalysts", /催化因素/), <MemoTimeline key="timeline"/>);
+  put(find("catalysts", /催化/), <MemoTimeline key="timeline"/>);
   return {
-    after, tail: slots.get(-1),
+    after, tail: slots.get(-1), hasSnapshot,
     toggle: <button type="button" className="quiet" aria-expanded={expanded}
       onClick={() => setExpanded(!expanded)}>{expanded ? "折叠" : "显示"}内嵌图表</button>,
     snapshot: <>

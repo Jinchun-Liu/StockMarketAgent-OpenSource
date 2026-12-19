@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { filings } from "../financePresentation";
+import { formatDisplayNumber } from "../MemoClaim";
 import { numberOf, paletteOf, raw, type PlotProps, type Series } from "./model";
 import type { UTCTimestamp } from "lightweight-charts";
 import type { PriceBarV3 } from "../financeTypes";
@@ -120,10 +121,10 @@ export function MarketChart({page,onPoint,onDisclosure,withDrawdown=false}:PlotP
       style={{borderBottomColor:active.includes(key)?maColor(key,"var(--blue)"):"transparent",borderBottomWidth:2}}
       aria-pressed={active.includes(key)} onClick={()=>setActive(active.includes(key)?active.filter(k=>k!==key):[...active,key])}>{key.toUpperCase()}</button>)}</div>
     {current && <div className={styles.ticker}>{current.day} {current.incomplete && "未完成"}{" "}
-      {fields.map((k,i)=><span key={k}>{labels[i]} {current[k]} </span>)}
+      {fields.map((k,i)=><span key={k}>{labels[i]} {formatDisplayNumber(current[k])} </span>)}
       {indicators.filter(s=>s===drawdown || active.includes(maKey(s))).map(s=>{
         const p=s.points.find(p=>p.period===current.day);
-        return <span key={maKey(s)}>{name(s)} {p ? raw(p) : "—"} </span>;
+        return <span key={maKey(s)}>{name(s)} {p ? (p.value != null ? formatDisplayNumber(p.value) + (p.unit ? " " + p.unit : "") : raw(p)) : "—"} </span>;
       })}
     </div>}
     {withDrawdown && !drawdown && <small>此期间暂无回撤序列</small>}
@@ -142,10 +143,10 @@ export function MarketChart({page,onPoint,onDisclosure,withDrawdown=false}:PlotP
           {labels.map(label=><th key={label}>{label}</th>)}{indicators.map(s=><th key={maKey(s)}>{name(s)}</th>)}
         </tr></thead><tbody>{bars.slice(offset,offset+20).map(b=><tr key={b.day}>
           <th scope="row"><button type="button" onClick={()=>onPoint(b)}>{b.day} {b.incomplete && "未完成"}</button></th>
-          {fields.map(k=><td key={k}>{b[k]}</td>)}
+          {fields.map(k=><td key={k}>{formatDisplayNumber(b[k])}</td>)}
           {indicators.map(s=>{
             const p=s.points.find(p=>p.period===b.day);
-            return <td key={maKey(s)}>{p ? <button type="button" onClick={()=>onPoint(p)}>{raw(p)}</button> : "—"}</td>;
+            return <td key={maKey(s)}>{p ? <button type="button" onClick={()=>onPoint(p)}>{p.value != null ? formatDisplayNumber(p.value) + (p.unit ? " " + p.unit : "") : raw(p)}</button> : "—"}</td>;
           })}
         </tr>)}</tbody></table>
       </div>

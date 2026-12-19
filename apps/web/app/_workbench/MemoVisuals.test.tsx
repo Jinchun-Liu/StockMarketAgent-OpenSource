@@ -4,7 +4,7 @@ import { Dashboard } from "./Dashboard";
 import { FinanceContext } from "./FinanceContext";
 import { explain, Gaps } from "./financePresentation";
 import { MemoSnapshot } from "./MemoSnapshot";
-import { MemoTimeline } from "./MemoTables";
+import { MemoTimeline, cleanTimelineText } from "./MemoTables";
 import { useMemoVisuals } from "./MemoVisuals";
 import type { AnalysisPageV3, AnalysisSourceV3, Report } from "./financeTypes";
 
@@ -128,4 +128,11 @@ it("lists ADR 20-F and 6-K filings in MemoTimeline and localizes v3.2 ADR/R&D/in
   expect(screen.getByText("营业利润率 · 暂无可用来源")).toBeVisible();
   expect(screen.getByText("研发费用率 · 暂无可用来源")).toBeVisible();
   expect(screen.getByText("美股日线行情 · 暂无可用来源")).toBeVisible();
+
+  expect(cleanTimelineText("【ecosystem_capex_competition】Alphabet CapEx ## 二、重点投入GPU ([abc.xyz](https://abc.xyz/ir)")).toBe(
+    "产业链竞争 · Alphabet CapEx 二、重点投入GPU",
+  );
+  expect(cleanTimelineText("【bear_thesis_macro_policy】Federal Reserve |---|---| **加息：** 估值承压 ([investing.com](")).toBe(
+    "风险与监管 · Federal Reserve 加息： 估值承压",
+  );
 });

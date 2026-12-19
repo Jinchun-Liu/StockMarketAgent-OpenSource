@@ -454,3 +454,42 @@ it("deduplicates multi-year daily market_data bars into a single grouped citatio
     "bar:XNAS:NVDA:2026-12-18",
   ]);
 });
+
+it("collapses >3 official_filing groups by SEC form type and formats 28-digit decimals to 2dp", () => {
+  const openSource = vi.fn();
+  const filings: Schema["AnalysisSourceV3"][] = [
+    ...["2024-05-01", "2024-08-01", "2024-11-01", "2025-05-01"].flatMap((d, idx) => [
+      {
+        schema_version: "3.1" as const, kind: "official_filing" as const, source_id: "sec-edgar",
+        title: "XNAS:NVDA 10-Q", evidence_id: `q${idx}_a`, locator: "Income", known_at: as_of,
+        retrieved_at: as_of, disclosed_at: `${d}T00:00:00Z`, url: `https://www.sec.gov/Archives/q${idx}`,
+      },
+      {
+        schema_version: "3.1" as const, kind: "official_filing" as const, source_id: "sec-edgar",
+        title: "XNAS:NVDA 10-Q", evidence_id: `q${idx}_b`, locator: "Shares", known_at: as_of,
+        retrieved_at: as_of, disclosed_at: `${d}T00:00:00Z`, url: `https://www.sec.gov/Archives/q${idx}`,
+      },
+    ]),
+    ...["2025-02-26", "2026-02-25"].map((d, idx) => ({
+      schema_version: "3.1" as const, kind: "official_filing" as const, source_id: "sec-edgar",
+      title: "XNAS:NVDA 10-K", evidence_id: `k${idx}`, locator: "Annual", known_at: as_of,
+      retrieved_at: as_of, disclosed_at: `${d}T00:00:00Z`, url: `https://www.sec.gov/Archives/k${idx}`,
+    })),
+  ];
+  const section = report.sections_full[0]!;
+  const claim = {
+    ...block,
+    text: "【毛利率复算】2026年毛利率为 74.92060684287479236167348890430533%，营业收入 115844 百万美元。",
+    evidence_ids: filings.map((f) => f.evidence_id),
+  };
+  render(<FinanceContext.Provider value={{ sources: filings, openSource }}>
+    <Reader report={{ ...report, sections_full: [{ ...section, plain_blocks: [claim] }] }} onOpen={vi.fn()} onTrack={vi.fn()} />
+  </FinanceContext.Provider>);
+  expect(screen.getByText("74.92%").classList.contains("rr-number")).toBe(true);
+  expect(screen.getByText("115,844 百万美元").classList.contains("rr-number")).toBe(true);
+  expect(screen.getAllByRole("button", { name: /核查引用/ })).toHaveLength(2);
+  fireEvent.click(screen.getByText("[10-Q · 8]"));
+  expect(openSource).toHaveBeenLastCalledWith(["q0_a", "q0_b", "q1_a", "q1_b", "q2_a", "q2_b", "q3_a", "q3_b"]);
+  fireEvent.click(screen.getByText("[10-K · 2]"));
+  expect(openSource).toHaveBeenLastCalledWith(["k0", "k1"]);
+});

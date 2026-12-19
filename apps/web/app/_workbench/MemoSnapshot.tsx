@@ -1,6 +1,7 @@
 import { useFinance, type MemoPages } from "./FinanceContext";
 import type { ChartDataPointV3, FinancePoint, PriceBarV3, Report } from "./financeTypes";
 import { explain } from "./financePresentation";
+import { formatDisplayNumber } from "./MemoClaim";
 
 type Tile = { label: string; value?: FinancePoint | undefined; note?: string; detail?: FinancePoint | undefined };
 
@@ -47,10 +48,20 @@ function Amount({point, currency}: {point: FinancePoint; currency: string | unde
   const raw = "close" in point ? point.close : point.value;
   const unit = "close" in point ? currency : point.unit;
   if (raw == null) return <span title={"value" in point ? explain(point.incomparable_reason) : undefined}>—</span>;
-  const number = raw.replace(/^-?\d+/, digits => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
+  const number = formatDisplayNumber(raw);
   return <button type="button" onClick={() => finance?.openSource(point)}>
     {number}<small>{unit}</small>
   </button>;
+}
+
+export function hasMemoSnapshotData(pages: MemoPages, report: Report): boolean {
+  const {day, week, overview, fy, quarter, ttm} = pages;
+  const market = day?.market?.bars.length ? day : week;
+  const ref = report.subjects?.[0]?.ref;
+  if (market?.market?.bars.length && (!ref || market.market.subject_ref === ref)) return true;
+  return [quarter, fy, overview, ttm].some(page =>
+    page?.series.some(s => (!ref || s.subject_ref === ref) && (s.role === "summary" || s.role === "value") && s.points.length)
+  );
 }
 
 export function MemoSnapshot({pages, report}: {pages: MemoPages; report: Report}) {

@@ -264,3 +264,42 @@ async def test_market_both_sources_unavailable(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv(_FLAG, "TRUE")
     transport = httpx.MockTransport(lambda _: httpx.Response(200, text="<html>unavailable"))
     assert not await eod.fetch_us_eod("XNAS:NVDA", _CUTOFF, transport=transport)
+
+
+async def test_yahoo_float32_price_noise_rounds_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(_FLAG, "true")
+    ts = int(datetime(2025, 7, 3, 14, tzinfo=UTC).timestamp())
+    payload = {
+        "chart": {
+            "result": [
+                {
+                    "meta": {"currency": "USD", "symbol": "NVDA"},
+                    "timestamp": [ts],
+                    "indicators": {
+                        "quote": [
+                            {
+                                "open": [137.69000244140625],
+                                "high": [141.72000122070312],
+                                "low": [134.57000732421875],
+                                "close": [141.22000122070312],
+                                "volume": [377201600],
+                            }
+                        ]
+                    },
+                }
+            ],
+            "error": None,
+        }
+    }
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "stooq.com":
+            return httpx.Response(200, text="No data")
+        return httpx.Response(200, json=payload)
+
+    bars = await eod.fetch_us_eod("XNAS:NVDA", _CUTOFF, transport=httpx.MockTransport(responder))
+    assert len(bars) == 1
+    assert str(bars[0].open) == "137.69"
+    assert str(bars[0].high) == "141.72"
+    assert str(bars[0].low) == "134.57"
+    assert str(bars[0].close) == "141.22"

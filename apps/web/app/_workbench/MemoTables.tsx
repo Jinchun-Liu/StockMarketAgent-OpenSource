@@ -1,15 +1,39 @@
 import { useFinance } from "./FinanceContext";
-import { Citations, ClaimText, SEC_FORM } from "./MemoClaim";
+import { Citations, ClaimText, formatDisplayNumber, SEC_FORM } from "./MemoClaim";
 import { citationUrl } from "./Provenance";
 import type { AnalysisSourceV3, Report } from "./financeTypes";
 
 const dimensions = [
   ["bull_drivers", "多头驱动", /看多|多头/],
   ["bear_risks", "空头反证", /看空|空头/],
-  ["financial_quality", "财务质量", /财务质量/],
-  ["valuation_boundary", "估值边界", /估值边界/],
-  ["catalysts", "跟踪催化", /催化因素/],
+  ["financial_quality", "财务质量", /财务质量|盈利质量/],
+  ["valuation_boundary", "估值边界", /估值/],
+  ["catalysts", "跟踪催化", /催化/],
 ] as const;
+
+const quadrantLabels: Record<string, string> = {
+  historical_cycles: "历史周期",
+  recent_earnings_guidance: "业绩指引",
+  ecosystem_capex_competition: "产业链竞争",
+  bear_thesis_macro_policy: "风险与监管",
+};
+
+export function cleanTimelineText(raw: string): string {
+  let text = raw.replace(/^【([a-z_+]+)】\s*/i, (_, key: string) => {
+    const parts = key.toLowerCase().split("+").map(k => quadrantLabels[k] ?? k);
+    return parts.join(" / ") + " · ";
+  });
+  text = text.replace(/\(\s*\[[^\]]*\]\([^)]*\)?\s*\)?/g, " ");
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)?/g, "$1");
+  text = text.replace(/https?:\/\/\S+/g, " ");
+  text = text.replace(/\|(?:\s*:?-{2,}:?\s*\|)+/g, " ");
+  text = text.replace(/(?:^|\s)#{1,6}\s*/g, " ");
+  text = text.replace(/\*{1,3}([^*]+)\*{1,3}/g, "$1");
+  text = text.replace(/\s*\|+\s*/g, " · ");
+  text = text.replace(/(?:\s*·\s*){2,}/g, " · ");
+  text = text.replace(/\s+/g, " ").trim();
+  return text.replace(/[\s([·-]+$/g, "").trim();
+}
 
 export function MemoComparison({report, professional}: {report: Report; professional: boolean}) {
   const rows = dimensions.flatMap(([anchor, label, heading]) => {
@@ -27,7 +51,7 @@ export function MemoComparison({report, professional}: {report: Report; professi
       <tbody>{rows.map(({label, claim}) => <tr key={label + claim.claim_id}>
         <th scope="row">{label}</th>
         <td><ClaimText text={claim.text}/></td>
-        <td>{claim.bound_numbers?.join(" · ") || "—"}</td>
+        <td>{claim.bound_numbers?.map(v => formatDisplayNumber(v)).join(" · ") || "—"}</td>
         <td><Citations ids={claim.evidence_ids ?? []}/></td>
       </tr>)}</tbody>
     </table>
@@ -44,8 +68,9 @@ function milestones(sources: AnalysisSourceV3[]) {
     const form = SEC_FORM.exec(source.title + " " + source.locator)?.[0].toUpperCase();
     if (!web && !form) continue;
     const badge = web ? (url ? new URL(url).hostname : source.source_id) : "SEC · " + form;
-    const key = JSON.stringify([date, badge, url?.split("#")[0], source.title]);
-    const item = groups.get(key) ?? {date, badge, title:source.title, url, ids:[]};
+    const displayTitle = web ? cleanTimelineText(source.title) : source.title;
+    const key = JSON.stringify([date, badge, url?.split("#")[0], displayTitle]);
+    const item = groups.get(key) ?? {date, badge, title: displayTitle, url, ids:[]};
     item.ids.push(source.evidence_id);
     groups.set(key, item);
   }

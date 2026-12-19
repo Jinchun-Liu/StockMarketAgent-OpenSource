@@ -269,3 +269,20 @@ async def test_four_quadrant_stale_lease_and_closed_client_leave_zero_reserved_e
     assert "RESERVED" not in ledger_b.values()
     assert "SETTLED(0)" in ledger_b.values()
     assert "AMBIGUOUS_HOLD" in ledger_b.values()
+
+
+def test_clean_web_fragment_strips_markdown_links_and_table_noise() -> None:
+    from stock_assistant.platform.llm.openai_responses import _clean_web_fragment
+
+    dirty = (
+        "## 二、 为什么长期看好? |---|---| **关税侵蚀利润:** "
+        "资本开支仍重点投入GPU ([nvidianews.nvidia.com](https://nvidianews.nvidia.com/foo) "
+        "详见 ([investing.com]("
+    )
+    cleaned = _clean_web_fragment(dirty)
+    assert "([" not in cleaned
+    assert "https://" not in cleaned
+    assert "|---|" not in cleaned
+    assert "##" not in cleaned
+    assert "**" not in cleaned
+    assert "资本开支仍重点投入GPU" in cleaned

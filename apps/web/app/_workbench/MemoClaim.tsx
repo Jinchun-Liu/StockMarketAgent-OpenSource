@@ -9,12 +9,65 @@ const categories = {
   hypothesis: "待核验假设", unknown: "信息缺口",
 };
 
-const quantity = /(\d{4}-\d{2}-\d{2}|[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[ \u00a0]*(?:[%％]|个百分点|倍|(?:万亿|千亿|百亿|亿|百万|万|千)?(?:美元|人民币|港元|元|股|USD|CNY)))?)/g;
+const quantity = /(\d{4}-\d{2}-\d{2}|[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[ \u00a0]*(?:[%％]|个?百分点|倍|(?:万亿|千亿|百亿|亿|百万|万|千)?(?:美元|人民币|港元|元|股|USD|CNY)))?)/g;
+const numericToken = /^([+−-]?)(\d+)(?:\.(\d+))?$/;
+
+function addCommas(digits: string) {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+function round2HalfEven(sign: string, intPart: string, fracPart: string): [string, string] {
+  const head = fracPart.slice(0, 2).padEnd(2, "0");
+  const tail = fracPart.slice(2);
+  let scaled = BigInt(intPart + head);
+  const nextDigit = Number(tail[0] ?? "0");
+  const hasRemainder = /[1-9]/.test(tail.slice(1));
+  if (nextDigit > 5 || (nextDigit === 5 && (hasRemainder || scaled % 2n === 1n))) {
+    scaled += 1n;
+  }
+  const str = scaled.toString().padStart(3, "0");
+  const outInt = str.slice(0, -2).replace(/^0+(?=\d)/, "");
+  const outFrac = str.slice(-2);
+  return [scaled === 0n ? "" : sign, outInt + "." + outFrac];
+}
+
+export function formatDisplayNumber(raw: string, options?: { commas?: boolean }): string {
+  const trimmed = raw.trim();
+  const clean = trimmed.replace(/,/g, "");
+  const match = numericToken.exec(clean);
+  if (!match) return raw;
+  const [, sign = "", rawInt = "0", frac] = match;
+  const intDigits = rawInt.replace(/^0+(?=\d)/, "");
+  const useCommas = options?.commas !== false;
+  if (frac !== undefined && frac.length > 2) {
+    const [finalSign, rounded] = round2HalfEven(sign, intDigits, frac);
+    const [rInt = "0", rFrac = "00"] = rounded.split(".");
+    return finalSign + (useCommas ? addCommas(rInt) : rInt) + "." + rFrac;
+  }
+  const formattedInt = useCommas ? addCommas(intDigits) : intDigits;
+  return sign + formattedInt + (frac !== undefined ? "." + frac : "");
+}
+
+function formatQuantityPart(part: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(part)) return part;
+  const match = /^([+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([\s\u00a0]*.*)$/.exec(part);
+  if (!match) return part;
+  const [, numPart = "", suffix = ""] = match;
+  const clean = numPart.replace(/,/g, "");
+  const parsed = numericToken.exec(clean);
+  if (!parsed) return part;
+  const [, , intDigits = "", frac] = parsed;
+  const hasCommas = numPart.includes(",");
+  const hasLongFraction = frac !== undefined && frac.length > 2;
+  const needsCommas = hasCommas || intDigits.length >= 5 || (intDigits.length === 4 && Boolean(suffix.trim()));
+  if (!hasLongFraction && (hasCommas || !needsCommas)) return part;
+  return formatDisplayNumber(clean, { commas: needsCommas }) + suffix;
+}
 
 export function Quantities({ text }: { text: string }) {
   if (!text) return null;
   return text.split(quantity).map((part, index) =>
-    index % 2 ? <span key={index} className="rr-number">{part}</span> : part);
+    index % 2 ? <span key={index} className="rr-number">{formatQuantityPart(part)}</span> : part);
 }
 
 export function ClaimText({ text }: { text: string }) {
@@ -45,7 +98,7 @@ function reference(source: AnalysisSourceV3) {
   return { key: [kind, source_id, title, url, disclosed_at], label: title, name: title };
 }
 
-type Group = { ids: string[]; label: string; name: string; title: string; published: boolean };
+type Group = { ids: string[]; label: string; name: string; title: string; published: boolean; kind?: string };
 
 function groupsFor(ids: string[], sources: AnalysisSourceV3[]) {
   const groups = new Map<string, Group>();
@@ -55,9 +108,27 @@ function groupsFor(ids: string[], sources: AnalysisSourceV3[]) {
     const key = JSON.stringify(ref.key);
     const group = groups.get(key);
     if (group) group.ids.push(id);
-    else groups.set(key, { ids: [id], label: ref.label, name: ref.name, title: source?.title ?? id, published: !!source });
+    else groups.set(key, {
+      ids: [id], label: ref.label, name: ref.name, title: source?.title ?? id,
+      published: !!source, ...(source ? { kind: source.kind } : {}),
+    });
   }
-  return [...groups.values()];
+  const initial = [...groups.values()];
+  const filingGroupCount = initial.filter(g => g.kind === "official_filing").length;
+  if (filingGroupCount <= 3) return initial;
+  const collapsed = new Map<string, Group>();
+  let index = 0;
+  for (const group of initial) {
+    if (group.kind !== "official_filing") {
+      collapsed.set(`other:${index++}`, group);
+      continue;
+    }
+    const formKey = `filing:${group.label}`;
+    const existing = collapsed.get(formKey);
+    if (existing) existing.ids.push(...group.ids);
+    else collapsed.set(formKey, { ...group, ids: [...group.ids] });
+  }
+  return [...collapsed.values()];
 }
 
 type Inspect = (anchor: HTMLButtonElement, id?: string) => void;
