@@ -484,3 +484,51 @@ it("P2-03 unlinks a reusable material without deleting the owner's document", as
   await waitFor(() => expect(screen.queryByText("已有资料.csv")).toBeNull());
   expect(calls.some(call => call.method === "DELETE")).toBe(false);
 });
+
+it("P1-01 defaults live_astra studies to webScope (or authorized_all without web search), keeps offline_deterministic on official_disclosures_only, and preserves live scope across bootstrap/seed updates unless manually overridden", async () => {
+  // 1. offline_deterministic keeps official_disclosures_only
+  const offline = render(<Composer bootstrap={bootstrap} onOpen={open} />);
+  edit("英伟达");
+  await screen.findByRole("button", { name: /英伟达 XNAS:NVDA/ });
+  click("发送");
+  await waitFor(() => expect(created()).toHaveLength(1));
+  expect(created()[0]?.body).toMatchObject({
+    source_policy: "official_disclosures_only", allowed_sources: [], execution_mode_preference: "auto",
+  });
+  offline.unmount();
+  calls.length = 0;
+
+  // 2. live_astra with canSearch=true defaults directly to webScope without clicking "官方财报 + 联网资讯"
+  const live = { ...bootstrap, mode: "live_astra" as const };
+  const liveNoWeb = { ...live, permissions: { ...live.permissions, allow_governed_web: false } };
+  const mounted = render(<Composer bootstrap={liveNoWeb} onOpen={open} />);
+  edit("TSM");
+  await screen.findByRole("button", { name: /TSM XNYS:TSM/ });
+  click("发送");
+  await waitFor(() => expect(created()).toHaveLength(1));
+  expect(created()[0]?.body).toMatchObject({
+    source_policy: "authorized_all", allowed_sources: [], subjects: [{ ref: "XNYS:TSM" }], execution_mode_preference: "auto",
+  });
+  calls.length = 0;
+
+  // 3. When bootstrap updates to enable governed web (and user hasn't touched source_policy), live scope upgrades to webScope
+  mounted.rerender(<Composer bootstrap={live} onOpen={open} />);
+  edit("英伟达");
+  await screen.findByRole("button", { name: /英伟达 XNAS:NVDA/ });
+  expect(screen.getByRole("button", { name: "官方财报 + 联网资讯" })).toHaveAttribute("aria-pressed", "true");
+  click("发送");
+  await waitFor(() => expect(created()).toHaveLength(1));
+  expect(created()[0]?.body).toMatchObject({
+    source_policy: "custom", allowed_sources: ["sec-edgar", "governed-web"],
+    subjects: [{ ref: "XNAS:NVDA" }], execution_mode_preference: "live_astra",
+  });
+  calls.length = 0;
+
+  // 4. Manual override is respected on bootstrap refresh, while a new Cmd+K seed resets back to live default webScope
+  click("仅官方披露");
+  mounted.rerender(<Composer bootstrap={{ ...live, due_hypothesis_count: 1 }} onOpen={open} />);
+  expect(screen.getByRole("button", { name: "仅官方披露" })).toHaveAttribute("aria-pressed", "true");
+  mounted.rerender(<Composer seed="TSM" bootstrap={live} onOpen={open} />);
+  expect(input()).toHaveValue("TSM");
+  expect(screen.getByRole("button", { name: "官方财报 + 联网资讯" })).toHaveAttribute("aria-pressed", "true");
+});

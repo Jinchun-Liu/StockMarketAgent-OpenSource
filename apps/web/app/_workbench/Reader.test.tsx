@@ -402,3 +402,27 @@ it("opens the exact report calculation from a compact claim citation", async () 
   click("查看复算 · " + block.text);
   expect(await screen.findByText(/72 ÷ 120 × 100 = 60 %/)).toBeTruthy();
 });
+
+it("renders [20-F · N] and [6-K] badges in MemoClaim for ADR official filings", () => {
+  const openSource = vi.fn();
+  const sources: Schema["AnalysisSourceV3"][] = [
+    { schema_version: "3.1", kind: "official_filing", source_id: "sec-edgar", title: "XNYS:TSM 20-F",
+      evidence_id: "tsm1", locator: "Item 5", known_at: as_of, retrieved_at: as_of, disclosed_at: as_of,
+      url: "https://www.sec.gov/Archives/tsm-20f" },
+    { schema_version: "3.1", kind: "official_filing", source_id: "sec-edgar", title: "XNYS:TSM 20-F",
+      evidence_id: "tsm2", locator: "Item 18", known_at: as_of, retrieved_at: as_of, disclosed_at: as_of,
+      url: "https://www.sec.gov/Archives/tsm-20f" },
+    { schema_version: "3.1", kind: "official_filing", source_id: "sec-edgar", title: "XNYS:TSM 6-K",
+      evidence_id: "tsm3", locator: "Exhibit 99.1", known_at: as_of, retrieved_at: as_of, disclosed_at: as_of,
+      url: "https://www.sec.gov/Archives/tsm-6k" },
+  ];
+  const section = report.sections_full[0]!;
+  const claim = { ...block, evidence_ids: ["tsm1", "tsm2", "tsm3"] };
+  render(<FinanceContext.Provider value={{ sources, openSource }}>
+    <Reader report={{ ...report, sections_full: [{ ...section, plain_blocks: [claim] }] }} onOpen={vi.fn()} onTrack={vi.fn()} />
+  </FinanceContext.Provider>);
+  fireEvent.click(screen.getByText("[20-F · 2]"));
+  expect(openSource).toHaveBeenLastCalledWith(["tsm1", "tsm2"]);
+  fireEvent.click(screen.getByText("[6-K]"));
+  expect(openSource).toHaveBeenLastCalledWith("tsm3");
+});

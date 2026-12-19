@@ -11,7 +11,7 @@ import "./MemoCharts.css";
 type Props = {
   kind: "price" | "valuation" | "growth" | "quality";
   report: Pick<Report, "subjects" | "charts_3m">;
-  onPoint: (point: FinancePoint | string) => void;
+  onPoint: (point: FinancePoint | string | string[]) => void;
   onImport: () => void;
 } & Record<"day" | "week" | "fy" | "quarter" | "ttm", AnalysisPageV3 | undefined>;
 
@@ -45,7 +45,7 @@ function Price({ day, week, onPoint, onImport }: Props) {
         <button type="button" disabled={!hasWeek} aria-pressed={selected === "week"} onClick={() => setInterval("week")}>周线</button>
       </div>
     </div>
-    <MarketChart key={selected + years} page={page} onPoint={onPoint} withDrawdown />
+    <MarketChart key={selected + years} page={page} onPoint={onPoint} onDisclosure={onPoint} withDrawdown />
   </section>;
 }
 

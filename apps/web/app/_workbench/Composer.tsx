@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, Dialog, type Bootstrap, type Schema } from "./shared";
-import { defaultOptions, depthLabels, isWebScope, layoutLabels, localConflict, message, optionsFrom, sourceLabels, version, webScope,
+import { canSearchWeb, defaultOptions, defaultOptionsFor, defaultScopeFor, depthLabels, isWebScope, layoutLabels, localConflict, message, optionsFrom, sourceLabels, version, webScope,
   type Method, type Options, type Request, type Template } from "./ComposerModel";
 import { ComposerScope, ComposerTemplates, estimate, methodChoice } from "./ComposerScope";
 import { ComposerReferences, directoryNotice, resolveInput, type Resolution } from "./ComposerReferences";
@@ -26,15 +26,22 @@ function instrumentSubjects(result: Resolution, chosen: string[] | null) {
     .map(({ kind, ref, display_name }) => ({ ...version, kind, ref, display_name }));
 }
 
-export function Composer({ bootstrap, initial, seed, onOpen }: Props) {
+export function Composer(props: Props) {
+  return <ComposerBody key={props.seed ?? ""} {...props} />;
+}
+
+function ComposerBody({ bootstrap, initial, seed, onOpen }: Props) {
   const actor = bootstrap.actor_id;
   const [draft] = useState(() => initial || seed ? undefined : readDraft(actor));
   const [question, setQuestion] = useState(initial?.question ?? seed ?? draft?.text ?? "");
   const [pendingVoiceConfirmation, setPendingVoiceConfirmation] = useState(Boolean(draft?.voicePending));
   const directory = bootstrap.permissions.enabled_plugin_ids.includes("instrument-directory");
-  const canSearch = bootstrap.permissions.allow_governed_web && bootstrap.permissions.allow_external_model_export &&
-    bootstrap.permissions.enabled_plugin_ids.includes("governed-web") && bootstrap.mode === "live_astra";
-  const [options, setOptions] = useState<Options>(() => initial ? optionsFrom(initial) : draft?.options ?? defaultOptions);
+  const canSearch = canSearchWeb(bootstrap);
+  const baseScope = defaultScopeFor(bootstrap);
+  const baseOptions = defaultOptionsFor(bootstrap);
+  const [scopeTouched, setScopeTouched] = useState(Boolean(initial || draft?.options));
+  const [rawOptions, setOptions] = useState<Options>(() => initial ? optionsFrom(initial) : draft?.options ?? baseOptions);
+  const options: Options = !initial && !scopeTouched ? { ...rawOptions, ...baseScope } : rawOptions;
   const [at, setAt] = useState(initial?.as_of ?? draft?.as_of ?? null);
   const cutoff = toLocal(at);
   const [cap, setCap] = useState(initial?.budget_limit_units ?? draft?.budget_limit_units ?? "");
@@ -113,9 +120,10 @@ export function Composer({ bootstrap, initial, seed, onOpen }: Props) {
   }
 
   function change(patch: Partial<Options>) {
+    if ("source_policy" in patch || "allowed_sources" in patch) setScopeTouched(true);
     // The service unions persisted method rules. Explicit edits replace the template.
     setTemplateId(null);
-    setOptions(prev => ({ ...prev, ...patch }));
+    setOptions(prev => ({ ...(!initial && !scopeTouched ? { ...prev, ...baseScope } : prev), ...patch }));
     setError("");
   }
 
@@ -127,6 +135,7 @@ export function Composer({ bootstrap, initial, seed, onOpen }: Props) {
   }
 
   function apply(item: Template) {
+    setScopeTouched(true);
     const next = optionsFrom(item);
     const prefs = next.method_preferences;
     const excluded = [...new Set([...(options.method_preferences.excluded ?? []), ...(prefs.excluded ?? [])])];
@@ -308,11 +317,11 @@ export function Composer({ bootstrap, initial, seed, onOpen }: Props) {
       <small>{estimate(cap || ceiling, bootstrap.mode)} · 上限 {cap || ceiling}</small>
       <span className="cq-spacer" />
       <label><input type="checkbox" checked={hasAttachment}
-        onChange={e => change({ source_policy: e.target.checked ? "attachments_only" : "official_disclosures_only", allowed_sources: [] })} />
+        onChange={e => change(e.target.checked ? { source_policy: "attachments_only", allowed_sources: [] } : baseScope)} />
         仅研究所给资料（仅附件）</label>
     </div>
     {(template || preset || prefs.required?.length || prefs.excluded?.length || cutoff) ? <div className="row">
-      {template && <button onClick={() => { setTemplateId(null); setOptions(defaultOptions); }}>{template.name} ×</button>}
+      {template && <button onClick={() => { setScopeTouched(false); setTemplateId(null); setOptions(baseOptions); }}>{template.name} ×</button>}
       {preset && <small>{preset.preferred_result} · 建议采用{preset.suggested_methods.join("、")}</small>}
       {cutoff && <button onClick={() => changeCutoff("")}>{cutoff.replace("T", " ")} 北京时间 ×</button>}
       {[...prefs.required ?? [], ...prefs.excluded ?? []].map(id => <button key={id} onClick={() => change(methodChoice(options, id, "auto"))}>
@@ -334,7 +343,7 @@ export function Composer({ bootstrap, initial, seed, onOpen }: Props) {
       setCutoff={changeCutoff}
       setCap={value => { setTemplateId(null); setCap(value); }}
       close={() => setPanel(null)} save={() => setPanel("templates")}
-      reset={() => { setOptions(defaultOptions); setCap(""); changeCutoff(""); }} />}
+      reset={() => { setScopeTouched(false); setOptions(baseOptions); setCap(""); changeCutoff(""); }} />}
     {panel === "templates" && <ComposerTemplates items={templates} options={options} apply={apply} edit={template}
       update={rows => { setTemplates(rows); if (!rows.some(row => row.template_id === templateId)) setTemplateId(null); }} close={() => setPanel(null)} />}
     {(panel === "references" || panel === "methods") && <ComposerReferences mode={panel} asOf={at} directory={!unavailable}

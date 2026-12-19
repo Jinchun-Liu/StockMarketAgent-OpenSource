@@ -2,9 +2,11 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { Dashboard } from "./Dashboard";
 import { FinanceContext } from "./FinanceContext";
+import { explain, Gaps } from "./financePresentation";
 import { MemoSnapshot } from "./MemoSnapshot";
+import { MemoTimeline } from "./MemoTables";
 import { useMemoVisuals } from "./MemoVisuals";
-import type { AnalysisPageV3, Report } from "./financeTypes";
+import type { AnalysisPageV3, AnalysisSourceV3, Report } from "./financeTypes";
 
 const subject = "XNAS:TEST";
 const version = {schema_version:"3.0"} as const;
@@ -80,4 +82,50 @@ it("compares the anniversary closes, not the full history, and opens both origin
   </FinanceContext.Provider>);
   fireEvent.click(screen.getByText("近 1 年 +12.34%"));
   expect(openSource).toHaveBeenCalledWith(["bar:2025-01-03","bar:2026-01-05"]);
+});
+
+it("lists ADR 20-F and 6-K filings in MemoTimeline and localizes v3.2 ADR/R&D/inventory gap tokens", () => {
+  const openSource = vi.fn();
+  const adrSources: AnalysisSourceV3[] = [
+    { schema_version:"3.1", kind:"official_filing", source_id:"sec-edgar", evidence_id:"tsm-20f-1",
+      title:"XNYS:TSM 20-F", locator:"Item 5", url:"https://www.sec.gov/Archives/edgar/data/1046179/20f.htm",
+      disclosed_at:"2026-04-16T00:00:00Z", known_at:"2026-04-16T00:00:00Z", retrieved_at:"2026-04-16T00:00:00Z" },
+    { schema_version:"3.1", kind:"official_filing", source_id:"sec-edgar", evidence_id:"tsm-20f-2",
+      title:"XNYS:TSM 20-F", locator:"Item 18", url:"https://www.sec.gov/Archives/edgar/data/1046179/20f.htm",
+      disclosed_at:"2026-04-16T00:00:00Z", known_at:"2026-04-16T00:00:00Z", retrieved_at:"2026-04-16T00:00:00Z" },
+    { schema_version:"3.1", kind:"official_filing", source_id:"sec-edgar", evidence_id:"tsm-6k",
+      title:"XNYS:TSM 6-K", locator:"Exhibit 99.1", url:"https://www.sec.gov/Archives/edgar/data/1046179/6k.htm",
+      disclosed_at:"2026-07-18T00:00:00Z", known_at:"2026-07-18T00:00:00Z", retrieved_at:"2026-07-18T00:00:00Z" },
+  ];
+  render(<FinanceContext.Provider value={{ sources: adrSources, openSource }}>
+    <MemoTimeline />
+    <Gaps gaps={[
+      "adr_ratio_unverified",
+      "split_basis_unverified",
+      "historical_split_series_unavailable",
+      "source_unavailable rd",
+      "source_unavailable inventory",
+      "source_unavailable operating_margin",
+      "source_unavailable rd_ratio",
+      "source_unavailable us-eod-market",
+    ]} />
+  </FinanceContext.Provider>);
+  const items = screen.getAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  expect(items[0]).toHaveTextContent("SEC · 6-K");
+  expect(items[0]).toHaveTextContent("XNYS:TSM 6-K");
+  expect(items[1]).toHaveTextContent("SEC · 20-F");
+  expect(items[1]).toHaveTextContent("XNYS:TSM 20-F");
+  fireEvent.click(screen.getByRole("button", { name: "XNYS:TSM 20-F" }));
+  expect(openSource).toHaveBeenCalledWith(["tsm-20f-1", "tsm-20f-2"]);
+
+  expect(explain("adr_ratio_unverified")).toBe("ADR 存托股换算比未核验，暂不折算总市值与估值倍数");
+  expect(screen.getByText("ADR 存托股换算比未核验，暂不折算总市值与估值倍数")).toBeVisible();
+  expect(screen.getByText("历史拆股股本口径未完全对齐，对应区间不展示估值倍数")).toBeVisible();
+  expect(screen.getByText("历史回测截点早于复权行情采集日，不回填未来复权序列")).toBeVisible();
+  expect(screen.getByText("研发费用 · 暂无可用来源")).toBeVisible();
+  expect(screen.getByText("存货 · 暂无可用来源")).toBeVisible();
+  expect(screen.getByText("营业利润率 · 暂无可用来源")).toBeVisible();
+  expect(screen.getByText("研发费用率 · 暂无可用来源")).toBeVisible();
+  expect(screen.getByText("美股日线行情 · 暂无可用来源")).toBeVisible();
 });

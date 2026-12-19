@@ -1,5 +1,5 @@
 import { useFinance } from "./FinanceContext";
-import { Citations, ClaimText } from "./MemoClaim";
+import { Citations, ClaimText, SEC_FORM } from "./MemoClaim";
 import { citationUrl } from "./Provenance";
 import type { AnalysisSourceV3, Report } from "./financeTypes";
 
@@ -41,7 +41,7 @@ function milestones(sources: AnalysisSourceV3[]) {
     if (!web && source.kind !== "official_filing") continue;
     const date = (source.disclosed_at ?? source.known_at).slice(0,10);
     const url = citationUrl(source.url);
-    const form = (source.title + " " + source.locator).match(/10-[KQ](?:\/A)?/i)?.[0];
+    const form = SEC_FORM.exec(source.title + " " + source.locator)?.[0].toUpperCase();
     if (!web && !form) continue;
     const badge = web ? (url ? new URL(url).hostname : source.source_id) : "SEC · " + form;
     const key = JSON.stringify([date, badge, url?.split("#")[0], source.title]);

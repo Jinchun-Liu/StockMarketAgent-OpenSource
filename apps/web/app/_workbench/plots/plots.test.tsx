@@ -123,3 +123,24 @@ it("opens all evidence for one filing from a single market button",async()=>{
   fireEvent.click(screen.getByRole("button",{name:/NVDA 10-Q/}));
   expect(open).toHaveBeenCalledWith(["a","b"]);
 });
+
+it("assigns readable Chinese panel titles to v3.2 US market summary, risk and valuation series",()=>{
+  const panels = panelsOf({
+    ...page, view:"market", series:[
+      {...series, panel_id:"risk", metric_id:"drawdown", label:"回撤", unit:"%", plot:"area"},
+      {...series, panel_id:"risk", metric_id:"volatility", label:"滚动年化波动率", unit:"%", plot:"line"},
+      {...series, panel_id:"valuation", metric_id:"market_cap", label:"总市值", unit:"百万USD", plot:"line"},
+      {...series, panel_id:"valuation", metric_id:"pe_ttm", label:"市盈率(PE-TTM)", unit:"倍", plot:"line"},
+      {...series, panel_id:"valuation", metric_id:"ps_ttm", label:"市销率(PS-TTM)", unit:"倍", plot:"line"},
+      {...series, panel_id:"market_summary", metric_id:"simple_return", label:"简单收益率", unit:"%", plot:"table", role:"summary"},
+      {...series, panel_id:"valuation_summary", metric_id:"pe_percentile_5y", label:"PE-TTM历史分位", unit:"%", plot:"table", role:"summary"},
+    ],
+  });
+  expect(panels.map(p=>p.title)).toEqual([
+    "历史回撤", "回撤与波动率", "历史总市值", "历史市值与估值通道", "区间行情统计", "五年估值分位统计",
+  ]);
+  const peerPanels = panelsOf({...page, view:"peers", series:[
+    {...series, panel_id:"valuation", metric_id:"pe", label:"滚动市盈率", unit:"倍", plot:"table"},
+  ]});
+  expect(peerPanels.map(p=>p.title)).toEqual(["估值条件与财历对齐"]);
+});

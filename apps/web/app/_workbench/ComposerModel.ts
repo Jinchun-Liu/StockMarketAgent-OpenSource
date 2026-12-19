@@ -22,6 +22,21 @@ export function isWebScope(options: Pick<Options, "source_policy" | "allowed_sou
   return options.source_policy === "custom" && options.allowed_sources?.length === 2 &&
     webScope.allowed_sources.every(id => options.allowed_sources?.includes(id));
 }
+export function canSearchWeb(bootstrap: Pick<Schema["WorkbenchBootstrapV3"], "mode" | "permissions">) {
+  return bootstrap.mode === "live_astra" &&
+    bootstrap.permissions.allow_governed_web &&
+    bootstrap.permissions.allow_external_model_export &&
+    bootstrap.permissions.enabled_plugin_ids.includes("governed-web");
+}
+export function defaultScopeFor(bootstrap: Pick<Schema["WorkbenchBootstrapV3"], "mode" | "permissions">): Pick<Options, "source_policy" | "allowed_sources"> {
+  if (bootstrap.mode !== "live_astra") {
+    return { source_policy: defaultOptions.source_policy, allowed_sources: defaultOptions.allowed_sources ?? [] };
+  }
+  return canSearchWeb(bootstrap) ? webScope : { source_policy: "authorized_all", allowed_sources: [] };
+}
+export function defaultOptionsFor(bootstrap: Pick<Schema["WorkbenchBootstrapV3"], "mode" | "permissions">): Options {
+  return { ...defaultOptions, ...defaultScopeFor(bootstrap) };
+}
 export const sourceLabels = {
   official_disclosures_only: "只看正式披露", attachments_only: "仅附件",
   authorized_all: "全部已授权来源", custom: "自定义来源",

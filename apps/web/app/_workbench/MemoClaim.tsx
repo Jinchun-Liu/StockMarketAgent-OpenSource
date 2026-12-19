@@ -23,6 +23,8 @@ export function ClaimText({ text }: { text: string }) {
   return <><strong>{lead[1] ?? lead[2] ?? lead[3]}</strong>　<Quantities text={text.slice(lead[0].length)} /></>;
 }
 
+export const SEC_FORM = /\b(?:10-[KQ]|20-F|6-K|8-K|40-F)(?:\/A)?\b/i;
+
 function reference(source: AnalysisSourceV3) {
   const { kind, title, url, source_id, disclosed_at, locator } = source;
   if (kind === "governed_web") {
@@ -30,7 +32,7 @@ function reference(source: AnalysisSourceV3) {
     return { key: [kind, host || source_id, host ? "" : title], label: "Web · " + (host || source_id), name: "Web" };
   }
   if (kind === "official_filing") {
-    const form = /\b10-[KQ](?:\/A)?\b/i.exec(title + " " + locator)?.[0] ?? "申报";
+    const form = SEC_FORM.exec(title + " " + locator)?.[0].toUpperCase() ?? "申报";
     // A single SEC landing page may link to filings from multiple periods.
     return {
       key: [kind, url?.split("#")[0], title, disclosed_at?.slice(0, 10), form],

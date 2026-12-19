@@ -65,6 +65,8 @@ it("shows published averages, disclosure markers and drawdown on the same time s
   await waitFor(() => expect(tv.markers).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ text:"披露" })]));
   expect(tv.addSeries).toHaveBeenCalledWith("area", expect.anything(), 1);
   for (const name of ["MA20", "MA50", "MA200"]) expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed","true");
+  fireEvent.click(screen.getByRole("button", { name: /查看披露/ }));
+  expect(base.onPoint).toHaveBeenCalledWith(["filing"]);
   fireEvent.click(screen.getByText("近 1 年（短期）"));
   expect(screen.getByText("等价数据表 · 1 条")).toBeInTheDocument();
   fireEvent.click(screen.getByText("周线"));

@@ -15,7 +15,10 @@ const titles: Record<string, string> = {
   profitability: "盈利能力与现金转化率", profit_to_cash: "净利润到经营现金流",
   revenue_mix: "收入构成", expense_mix: "成本费用构成", balance_mix: "资产负债构成",
   peer_metrics: "同行核心指标", peer_growth_margin: "营收同比 × 净利率",
-  peer_quality: "质量评分", valuation: "估值条件与财历对齐", calibration: "概率校准 · Brier",
+  peer_quality: "质量评分", valuation: "估值条件与财历对齐",
+  market_valuation: "历史市值与估值通道", market_cap: "历史总市值",
+  market_summary: "区间行情统计", valuation_summary: "五年估值分位统计", risk: "回撤与波动率",
+  calibration: "概率校准 · Brier",
   market_risk: "区间表现与风险", market_ma: "移动平均", drawdown: "历史回撤",
   lab_trend: "时间趋势", lab_category: "分类比较", lab_distribution: "频数分布", lab_correlation: "Pearson 相关性",
 };
@@ -43,10 +46,13 @@ export function panelsOf(page: AnalysisPageV3) {
     }
     if (page.view === "fundamentals" && ["income", "cashflow"].includes(id) && s.plot !== "table") id = "operations";
     if (page.view === "market" && s.plot === "area") id = "drawdown";
-    const title = id==="peer_metrics" ? "同行比较 · " + s.label + (s.role==="yoy" ? "同比" : "") : titles[id] ?? s.label;
-    const dimension = id==="peer_metrics" ? [s.metric_id,s.unit] : [];
     if (page.view === "market" && id === "valuation") {
       // Market cap and valuation multiples have different scales and units.
+      id = s.metric_id === "market_cap" ? "market_cap" : "market_valuation";
+    }
+    const title = id==="peer_metrics" ? "同行比较 · " + s.label + (s.role==="yoy" ? "同比" : "") : titles[id] ?? s.label;
+    const dimension = id==="peer_metrics" ? [s.metric_id,s.unit] : [];
+    if (page.view === "market" && s.panel_id === "valuation") {
       dimension.push(s.subject_ref, s.unit);
     }
     // Separate unrelated entities before laying out financial bridges or composition.

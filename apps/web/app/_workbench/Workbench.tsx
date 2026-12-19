@@ -28,6 +28,7 @@ export function Workbench() {
   const [page, setPage] = useState("new");
   const [view, setView] = useState<View>("memo");
   const [seed, setSeed] = useState("");
+  const [seedRevision, setSeedRevision] = useState(0);
   const [dark, setDark] = useState(false);
   const [phase, setPhase] = useState<"ready" | "signedOut" | "switching" | "loggingOut">("ready");
   const [error, setError] = useState("");
@@ -137,6 +138,7 @@ export function Workbench() {
   function ask(question: string) {
     setCopy(undefined);
     setSeed(question);
+    setSeedRevision((n) => n + 1);
     setView("memo");
     window.location.assign("#new");
   }
@@ -220,7 +222,7 @@ export function Workbench() {
             onLogout={() => changeIdentity()} refresh={reload} />
         ) : (
           <div className="wb-home">
-            <Composer key={seed} seed={seed || undefined}
+            <Composer key={seed ? `${seedRevision}:${seed}` : "draft"} seed={seed || undefined}
               bootstrap={data}
               initial={copy}
               onOpen={(id) => {
