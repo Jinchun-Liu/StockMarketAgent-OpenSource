@@ -129,6 +129,7 @@ services:
     environment:
       <<: *python-environment
       SEC_EDGAR_USER_AGENT: ${SEC_EDGAR_USER_AGENT:-}
+      V3_DEV_MARKET_PRICE_ENABLED: ${V3_DEV_MARKET_PRICE_ENABLED:-}
     command: ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
       migrate:
@@ -157,6 +158,7 @@ services:
     environment:
       <<: *python-environment
       SEC_EDGAR_USER_AGENT: ${SEC_EDGAR_USER_AGENT:-}
+      V3_DEV_MARKET_PRICE_ENABLED: ${V3_DEV_MARKET_PRICE_ENABLED:-}
     command: ["celery", "-A", "apps.worker.celery_app:celery_app", "worker", "--loglevel=INFO"]
     depends_on:
       migrate:

@@ -9,7 +9,12 @@ def runtime_resource_path(relative_path: str) -> Path:
     """Return a required file below ``resources`` without allowing path traversal."""
 
     relative = Path(relative_path)
-    if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+    if (
+        relative.is_absolute()
+        or bool(relative.anchor)
+        or ".." in relative.parts
+        or not relative.parts
+    ):
         raise ValueError("runtime resource path must be a safe relative path")
     roots = (
         Path.cwd() / "resources",

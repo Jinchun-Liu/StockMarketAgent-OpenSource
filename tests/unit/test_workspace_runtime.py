@@ -478,21 +478,38 @@ def test_compose_targets_are_pinned_isolated_and_loopback_only() -> None:
     assert "env_file" not in compose["x-python-service"]
     services = compose["services"]
     agent = "${SEC_EDGAR_USER_AGENT:-}"
+    market_price = "${V3_DEV_MARKET_PRICE_ENABLED:-}"
     cloud = (compose_path.parent / "compose.cloud.yaml").read_text(encoding="utf-8")
     # The service overrides use Compose-specific YAML tags (!reset, !override).
     defaults, separator, overrides = cloud.partition("\nservices:")
     assert separator
-    assert yaml.safe_load(defaults)["x-runtime"]["SEC_EDGAR_USER_AGENT"] == agent
+    cloud_runtime = yaml.safe_load(defaults)["x-runtime"]
+    assert cloud_runtime["SEC_EDGAR_USER_AGENT"] == agent
+    assert cloud_runtime["V3_DEV_MARKET_PRICE_ENABLED"] == market_price
     assert "SEC_EDGAR_USER_AGENT" not in overrides
+    assert "V3_DEV_MARKET_PRICE_ENABLED" not in overrides
     assert compose_text.count(agent) == 2
-    assert not re.search(r"(?<!\$)\$\{", compose_text.replace(agent, ""))
+    assert compose_text.count(market_price) == 2
+    assert not re.search(
+        r"(?<!\$)\$\{",
+        compose_text.replace(agent, "").replace(market_price, ""),
+    )
     base = compose["x-python-service"]["environment"]
     assert "SEC_EDGAR_USER_AGENT" not in base
+    assert "V3_DEV_MARKET_PRICE_ENABLED" not in base
     for name, service in services.items():
         if name in {"api", "worker"}:
-            assert service["environment"] == {**base, "SEC_EDGAR_USER_AGENT": agent}
+            assert service["environment"] == {
+                **base,
+                "SEC_EDGAR_USER_AGENT": agent,
+                "V3_DEV_MARKET_PRICE_ENABLED": market_price,
+            }
         else:
             assert "SEC_EDGAR_USER_AGENT" not in service.get("environment", {})
+            assert "V3_DEV_MARKET_PRICE_ENABLED" not in service.get("environment", {})
+    bootstrap_text = (compose_path.parent / "aws" / "ec2-bootstrap.sh").read_text(encoding="utf-8")
+    assert 'values["V3_DEV_MARKET_PRICE_ENABLED"] = ""' in bootstrap_text
+    assert '"/stockmarketagent/v3/dev-market-price-enabled"' in bootstrap_text
     assert "redis" not in services
     assert "minio" not in services
     assert "@sha256:" in services["postgres"]["image"]

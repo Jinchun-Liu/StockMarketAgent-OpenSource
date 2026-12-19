@@ -140,6 +140,21 @@ else:
     if parameters:
         values["SEC_EDGAR_USER_AGENT"] = parameters[0]["Value"].strip()
 
+# Keep optional US EOD market price enablement fail-closed by default and independent of required parameters.
+values["V3_DEV_MARKET_PRICE_ENABLED"] = ""
+try:
+    market_price = subprocess.run(
+        ["aws", "ssm", "get-parameters", "--region", "ap-northeast-1", "--with-decryption",
+         "--names", "/stockmarketagent/v3/dev-market-price-enabled", "--output", "json"],
+        check=True, capture_output=True, timeout=15,
+    )
+except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+    print("Optional US EOD market price configuration unavailable. US EOD collection disabled.")
+else:
+    parameters = json.loads(market_price.stdout)["Parameters"]
+    if parameters:
+        values["V3_DEV_MARKET_PRICE_ENABLED"] = parameters[0]["Value"].strip()
+
 domain = os.environ.get("PUBLIC_DOMAIN") or public_ipv4().replace(".", "-") + ".sslip.io"
 values["PUBLIC_DOMAIN"] = domain
 values["WEB_ORIGIN"] = "https://" + domain
