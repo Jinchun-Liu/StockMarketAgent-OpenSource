@@ -413,7 +413,7 @@ it("P1-06 allows attachments-only research when directory authorization is revok
   edit("远川今年前三季度经营情况");
   click("＋ 引用");
   fireEvent.click(await screen.findByRole("button", { name: "已有资料.csv" }));
-  fireEvent.click(screen.getByLabelText(/仅研究所给资料/));
+  click("仅上传材料");
   click("发送");
   await waitFor(() => expect(open).toHaveBeenCalled());
   expect(created()[0]?.body).toMatchObject({ subjects: [], source_policy: "attachments_only", material_refs: ["existing"] });

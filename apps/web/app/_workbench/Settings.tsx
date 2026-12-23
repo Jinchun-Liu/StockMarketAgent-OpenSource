@@ -68,7 +68,6 @@ function Account({ bootstrap, onSwitch, refresh, status, onLogout }: Props) {
             {people.data.map(p => <option value={p.actor_id} key={p.actor_id}>{p.display_name} · {p.actor_id}</option>)}
           </select>
         </label> : <p>{bootstrap.display_name}</p>}
-      {!!people.data?.length && <small>切换后将立即清空未发送的草稿和当前页面的研究内容。</small>}
       {status?.auth_mode === "access_key" && <>
         {status.device_bound_until && <p>此设备绑定至 {stamp(status.device_bound_until)}（上海时间）</p>}
         <div><button onClick={() => setAdmin(true)}>密钥与设备管理</button></div>
@@ -77,8 +76,6 @@ function Account({ bootstrap, onSwitch, refresh, status, onLogout }: Props) {
     </section>
     <section className="wb-entry stack">
       <h2>数据与外发权限</h2>
-      <small>撤销后，正在执行的研究、原文核查和导出都会按新权限收窄范围。</small>
-      <small>联网资讯还需启用受控网页插件、允许模型外发，并在在线研究中选择联网来源。</small>
       {(Object.keys(rights) as (keyof typeof rights)[]).map(key =>
         <label key={key} className="row wb-between">{rights[key]}
           <input type="checkbox" checked={bootstrap.permissions[key]} disabled={action.pending}
@@ -203,9 +200,8 @@ function Lessons() {
   if (!page.data) return <Pending resource={page} />;
   const next = page.data.next_cursor;
   return <>
-    <p>经验通过独立保留集验证后，需手动启用才会用于新研究。</p>
     {action.notice}
-    {!page.data.items.length && <p>目前还没有经验候选。完成判断复盘后再来查看。</p>}
+    {!page.data.items.length && <p>目前还没有经验候选。</p>}
     {page.data.items.map(item => {
       const evaluation = item.evaluation, enabled = item.status === "enabled";
       const path = "/lessons/" + encodeURIComponent(item.lesson_id);
@@ -244,7 +240,7 @@ export function Settings(props: Props) {
   const [tab, setTab] = useState<typeof tabs[number]>("身份与权限");
   return <section className="wb-page stack">
     <h1>设置与工具</h1>
-    <div className="row" role="group" aria-label="设置分类">
+    <div className="wb-seg" role="group" aria-label="设置分类">
       {tabs.map(item => <button key={item} aria-pressed={item === tab}
         onClick={() => setTab(item)}>{item}</button>)}
     </div>

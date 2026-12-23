@@ -8,7 +8,7 @@ import { useMemoPages } from "./useMemoPages";
 import { Lab } from "./Lab";
 import { FinancePlots, MarketChart, Spark } from "./plots";
 import { Provenance } from "./Provenance";
-import { Pending, stamp, useResource } from "./shared";
+import { Pending, useResource } from "./shared";
 import { peerQuestion } from "./Terminal";
 import { Badge, Button, Card, ScrollArea, Skeleton, Tabs } from "./ui";
 
@@ -58,7 +58,6 @@ export function Dashboard(props: Props) {
       <Tabs label="财务口径" options={periods} value={period} onChange={setPeriod}/>}
     {view === "peers" && <div className="fa-peer">
       <Button onClick={() => props.ask(peerQuestion)}>比较 NVDA、AMD 与 INTC</Button>
-      <p>按实际财期对齐。股类、币种、复权与价格时点一致且分母为正时才适用市盈率或市净率。</p>
     </div>}
     <Snapshot key={analysisPath(props.report, query)} {...props} query={query}/>
   </>;
@@ -82,7 +81,7 @@ function Snapshot({report, latest, view, query, reader, navigate, onVersion, onC
   const summary = report.summary_30s;
   const host = typeof document !== "undefined" && document.getElementById("fa-context");
   const context = <><strong>{subject?.display_name} {subject?.ref}</strong>
-    <small>v{report.version} · {stamp(report.as_of)}（上海）</small>
+    <small>v{report.version}</small>
     <Badge>{labels[report.data_authenticity]}</Badge></>;
   function turn(next: string) { select(undefined); setCursor(next); }
   const missingMarket = page?.status === "unavailable" && page.gaps.some(gap => gap.split(" ")[0] === "market_display_not_granted");
@@ -123,7 +122,7 @@ function Snapshot({report, latest, view, query, reader, navigate, onVersion, onC
         {page && !legacy && view !== "lab" && view !== "memo" && page.status !== "unavailable" &&
           <FinancePlots page={page} onPoint={select}/>}
         {view === "overview" && !showReader && <Card className="fa-brief">
-          <small>30 秒判断</small><h2>{summary.headline}</h2><p>{summary.core_answer}</p>
+          <h2>{summary.headline}</h2><p>{summary.core_answer}</p>
           <strong>反证与缺口</strong><p>{summary.counter_evidence_or_gap}</p>
           <Button onClick={() => navigate("memo")}>阅读多空研报</Button>
         </Card>}

@@ -184,14 +184,13 @@ function MappingSession({subject, onCreated, materials, cursor, setCursor}: Pick
         if (files.length !== 1 || !files[0]) return setError("请一次导入一份材料。");
         inspect(files[0]);
       }}>
-        <label><FileUp size={20} aria-hidden /> 选择或拖入 CSV、XLSX、文本 PDF
+        <label><FileUp size={18} strokeWidth={1.75} aria-hidden /> 选择或拖入 CSV、XLSX、文本 PDF
           <input type="file" accept=".csv,.xlsx,.pdf" onChange={e => {
             const file = e.target.files?.[0];
             e.target.value = "";
             if (file) inspect(file);
           }} />
         </label>
-        <small>每次分析一份文件，最大 20 MiB。</small>
       </div>
       <div className={styles.controls}>
         <label>已上传材料<select value="" onChange={e => {

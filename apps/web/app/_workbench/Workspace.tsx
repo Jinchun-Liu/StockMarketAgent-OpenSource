@@ -327,6 +327,10 @@ function AuthorizedWorkspace({
       </div>
     );
   const { request, budget, execution_status: status, partial_findings: findings } = session;
+  const { parent_session_id: parentId, parent_report_version: parentVersion } = session;
+  const parentLink = parentId && parentVersion && (
+    <button className="quiet" onClick={() => onOpen(parentId, parentVersion)}>查看原研究 v{parentVersion}</button>
+  );
   const reportBody = report.data && (
     <>
       <Reader
@@ -339,6 +343,15 @@ function AuthorizedWorkspace({
             : undefined
         }
         initialStyle={historical ? undefined : request.output?.style}
+        extraActions={stopped && !historical ? <>
+          {parentLink}
+          <button className="quiet" aria-haspopup="dialog" aria-expanded={trace} onClick={() => setTrace(true)}>
+            执行轨迹与追问（{events.length}）
+          </button>
+          {status !== "cancelled" && (
+            <button className="quiet" aria-haspopup="dialog" onClick={() => setFork(true)}>新建范围/截点对比</button>
+          )}
+        </> : undefined}
         onOpen={historical && frozenVersion === undefined ? report.reload : onOpen}
         onTrack={(title, ref) => setSelection({ title, ref })}
       />
@@ -366,10 +379,6 @@ function AuthorizedWorkspace({
       expected_directive_version: session.directive_version,
       ...(operation === "supplement" ? { instruction: text.trim() } : {}),
     });
-  const { parent_session_id: parentId, parent_report_version: parentVersion } = session;
-  const parentLink = parentId && parentVersion && (
-    <button onClick={() => onOpen(parentId, parentVersion)}>查看原研究 v{parentVersion}</button>
-  );
   const dialogue = (
     <aside className="wb-dialogue" aria-label="研究对话">
       <div className="stack">
@@ -462,15 +471,6 @@ function AuthorizedWorkspace({
     const current = report.data.version;
     return (
       <section ref={reading} className="wb-page wb-immersive" aria-label="研究结果">
-        <div className="row wb-report-actions">
-          {parentLink}
-          <button aria-haspopup="dialog" aria-expanded={trace} onClick={() => setTrace(true)}>
-            执行轨迹与追问（{events.length}）
-          </button>
-          {status !== "cancelled" && (
-            <button aria-haspopup="dialog" onClick={() => setFork(true)}>新建范围/截点对比</button>
-          )}
-        </div>
         {reader}
         {trace && (
           <Dialog title="执行轨迹与追问" onClose={() => setTrace(false)}>

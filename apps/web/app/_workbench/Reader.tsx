@@ -1,7 +1,7 @@
 "use client";
 
 import { randomId } from "@/lib/random-id";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, Dialog, type Schema } from "./shared";
 import { changeBinding, summarySelection, type Selection } from "./ReaderBindings";
 import { MemoClaim, Quantities } from "./MemoClaim";
@@ -24,6 +24,7 @@ type Props = {
   report: Report;
   historical?: boolean;
   initialStyle?: "plain" | "professional" | undefined;
+  extraActions?: ReactNode;
   onOpen: (id: string) => void;
   onTrack: (proposition: string, selectionRef?: SelectionRef) => void;
 };
@@ -41,7 +42,7 @@ export function Reader(props: Props) {
   return <ReportBody key={JSON.stringify([props.historical, props.report.session_id, props.report.version, props.report.scope, props.report.as_of, props.report.subjects])} {...props} />;
 }
 
-function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack }: Props) {
+function ReportBody({ report, historical, initialStyle, extraActions, parent, onOpen, onTrack }: Props) {
   const finance = useFinance();
   const base = `/research-sessions/${encodeURIComponent(report.session_id)}`;
   const summary = report.summary_30s;
@@ -140,32 +141,38 @@ function ReportBody({ report, historical, initialStyle, parent, onOpen, onTrack 
         <a href="#history">← 历史</a>
         <button className="primary" onClick={() => onOpen(report.session_id)}>打开最新研究会话</button>
       </div>}
-      <div className="rr-tools rr-meta">
-        <span>{historical ? "历史只读版本" : "报告"} v{report.version}</span>
-        <span>{completeness[report.completeness_status]}</span>
-        <span>{report.model_mode === "offline_deterministic" ? "离线确定性演示" : "GPT-6.3 Astra"}</span>
-        <span>{authenticity[report.data_authenticity]}</span>
-      </div>
-      <div className="rr-tools rr-controls">
+      <div className="rr-topbar rr-controls">
         {!!report.sections_full.length && <div className="rr-style" role="group" aria-label="阅读模式">
           <button aria-pressed={!professional} onClick={() => setProfessional(false)}>通俗解读</button>
           <button aria-pressed={professional} onClick={() => setProfessional(true)}>专业投研</button>
         </div>}
-        {visuals.toggle}
-        <button onClick={() => setTool("compare")}>比较版本</button>
-        <button onClick={() => setTool("export")}>导出<span aria-hidden="true"> PDF</span></button>
-        <button aria-pressed={colored} onClick={() => setColored(!colored)}>红涨绿跌</button>
+        <div className="rr-topbar-right">
+          <span className="rr-meta-inline">
+            <span>{historical ? `历史只读版本 v${report.version}` : `报告 v${report.version}`}</span>
+            {" · "}
+            {completeness[report.completeness_status]}
+            {" · "}
+            {report.model_mode === "offline_deterministic" ? "离线演示" : "GPT-6.3 Astra"}
+            {" · "}
+            {authenticity[report.data_authenticity]}
+          </span>
+          <div className="rr-tools">
+            {extraActions}
+            {visuals.toggle}
+            <button className="quiet" onClick={() => setTool("compare")}>比较版本</button>
+            <button className="quiet" onClick={() => setTool("export")}>导出<span aria-hidden="true"> PDF</span></button>
+            <button className="quiet" aria-pressed={colored} onClick={() => setColored(!colored)}>红涨绿跌</button>
+          </div>
+        </div>
       </div>
       <div className="rr-callout">
-        <small>30 秒核心判断</small>
         <h1>{historical ? report.title : summary.headline}</h1>
         {historical && summary.headline !== report.title && <p><strong>{summary.headline}</strong></p>}
         <div className="rr-judgment">
           <div>
-            <strong>核心研判</strong>
             <p className="rr-answer"><Quantities text={summary.core_answer} /></p>
           </div>
-          <div>
+          <div className="rr-risk">
             <strong>反证与风险边界</strong>
             <p><Quantities text={summary.counter_evidence_or_gap} /></p>
           </div>

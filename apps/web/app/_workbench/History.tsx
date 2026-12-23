@@ -89,9 +89,8 @@ export function History({ onOpen, onCopy }: {
     if (cursor && page?.items.length === 1) previous();
     else resource.reload();
   }
-  return <section className="wb-page">
+  return <section className="wb-page stack">
     <h1>历史</h1>
-    <p>会话保留 7 天。独立保存的判断可在「跟踪与复盘」中查看。</p>
     {notice && <p role="status">{notice}</p>}
     {!page ? <Pending resource={resource} /> : <>
       {!page.items.length && <p>这里还没有研究记录。前往「新研究」提出第一个问题。</p>}
@@ -103,8 +102,8 @@ export function History({ onOpen, onCopy }: {
             {session.latest_report_version ?? 0} 个版本 · {session.hypothesis_count} 条判断 · {stamp(session.expires_at)} 到期（上海）
           </small>
           <div className="row">
-            <button onClick={() => onCopy(session.request)}>复制为新任务</button>
-            <button className="wb-danger" onClick={() => setDeleting(session)}>删除</button>
+            <button className="quiet" onClick={() => onCopy(session.request)}>复制为新任务</button>
+            <button className="quiet wb-danger" onClick={() => setDeleting(session)}>删除</button>
           </div>
         </div>
       </article>)}

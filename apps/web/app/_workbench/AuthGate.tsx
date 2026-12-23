@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ChartNoAxesCombined, Eye, EyeOff } from "lucide-react";
 import { ApiError, message } from "./shared";
 import { AdminKeysModal } from "./AdminKeysModal";
 
@@ -34,9 +35,11 @@ export function AuthGate({ onLogin }: LoginProps) {
   const [device, setDevice] = useState(deviceName);
   return (
     <section className="wb-page wb-login stack">
-      <h1>财经Agent 研究工作台</h1>
-      <p>请输入授权访问密钥。验证通过后将自动绑定当前设备，后续无需重复登录。</p>
-      <form className="stack wb-entry" autoComplete="off" onSubmit={async event => {
+      <div className="wb-login-head">
+        <ChartNoAxesCombined size={24} strokeWidth={2} aria-hidden="true" />
+        <h1>财经Agent</h1>
+      </div>
+      <form className="wb-login-form" autoComplete="off" onSubmit={async event => {
         event.preventDefault();
         if (pending) return;
         if (!key.trim() || !device.trim()) {
@@ -55,26 +58,30 @@ export function AuthGate({ onLogin }: LoginProps) {
           setPending(false);
         }
       }}>
-        <div className="wb-key-input">
+        <div className="wb-key-field">
           <label htmlFor="wb-access-key">访问密钥</label>
-          <input id="wb-access-key" required type={visible ? "text" : "password"} value={key}
-            spellCheck={false} autoComplete="off" maxLength={256} disabled={pending}
-            onChange={event => setKey(event.target.value)} />
-          <button type="button" disabled={pending} aria-controls="wb-access-key"
-            onClick={() => setVisible(!visible)}>{visible ? "隐藏" : "显示"}</button>
+          <div className="wb-key-wrap">
+            <input id="wb-access-key" required type={visible ? "text" : "password"} value={key}
+              spellCheck={false} autoComplete="off" maxLength={256} disabled={pending}
+              onChange={event => setKey(event.target.value)} />
+            <button type="button" className="wb-key-toggle" disabled={pending} aria-controls="wb-access-key"
+              aria-label={visible ? "隐藏" : "显示"} onClick={() => setVisible(!visible)}>
+              {visible ? <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={16} strokeWidth={1.75} aria-hidden="true" />}
+            </button>
+          </div>
         </div>
         <label>设备名称
-          <input required maxLength={80} value={device} onChange={event => setDevice(event.target.value)} disabled={pending}
-            aria-describedby="wb-device-hint" />
+          <input required maxLength={80} value={device} onChange={event => setDevice(event.target.value)} disabled={pending} />
         </label>
-        <small id="wb-device-hint">管理员可见此名称。为不同设备取名，方便以后识别。</small>
         {error && <p role="alert">{error}</p>}
-        <button disabled={pending} className="primary">{pending ? "正在验证…" : "验证并绑定当前设备"}</button>
+        <button disabled={pending} className="primary">{pending ? "验证中…" : "进入"}</button>
       </form>
-      <footer><button className="quiet" disabled={pending} onClick={() => {
-        setVisible(false);
-        setAdmin(true);
-      }}>管理员创建与管理密钥</button></footer>
+      <footer>
+        <button className="quiet" disabled={pending} onClick={() => {
+          setVisible(false);
+          setAdmin(true);
+        }}>密钥管理</button>
+      </footer>
       {admin && <AdminKeysModal onClose={() => setAdmin(false)} />}
     </section>
   );

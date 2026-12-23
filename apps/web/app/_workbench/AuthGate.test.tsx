@@ -15,7 +15,7 @@ const bootstrap = {
   ...persona, mode: "offline_deterministic", budget: { caps: { per_task_limit: "10" } },
   presets: [], recent_unfinished: [], due_hypothesis_count: 0,
 };
-const bind = "验证并绑定当前设备";
+const bind = "进入";
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const edit = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -97,7 +97,9 @@ it("binds on HTTP, restores the session, and reuses only the device id across lo
   localStorage.setItem("sma:v3:theme", "dark");
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows NT 10.0 Chrome/124");
   const view = render(<Workbench />);
-  await screen.findByText("财经Agent 研究工作台");
+  await screen.findByRole("heading", { name: "财经Agent" });
+  expect(screen.queryByText(/请输入授权访问密钥/)).toBeNull();
+  expect(screen.queryByText(/管理员可见此名称/)).toBeNull();
   expect(calls("/workbench-bootstrap")).toHaveLength(0);
   const password = screen.getByLabelText("访问密钥");
   expect(password).toHaveAttribute("type", "password");
@@ -188,7 +190,7 @@ it("creates, copies once, inspects bound devices, unbinds and revokes through ad
     .mockReturnValueOnce(reply({ keys: [{ ...key, status: "revoked", bound_device_count: 0, bound_devices: [] }] }));
   render(<Workbench />);
   await screen.findByLabelText("访问密钥");
-  click("管理员创建与管理密钥");
+  click("密钥管理");
   edit("管理员主密钥", "rejected");
   click("查看密钥列表");
   expect(await screen.findByRole("alert")).toHaveTextContent("管理员主密钥无效");
@@ -232,7 +234,7 @@ it("creates, copies once, inspects bound devices, unbinds and revokes through ad
   }
   expect(new Set(requests.map(r => new Headers(r.headers).get("Idempotency-Key"))).size).toBe(4);
   click("关闭");
-  click("管理员创建与管理密钥");
+  click("密钥管理");
   expect(screen.getByLabelText("管理员主密钥")).toHaveValue("");
   click("关闭");
   edit("访问密钥", "example-login");

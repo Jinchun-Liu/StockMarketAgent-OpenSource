@@ -378,7 +378,7 @@ export function Tracking() {
   return (
     <section className="wb-page stack">
       <h1>跟踪与复盘</h1>
-      <div className="row" aria-label="核验状态">
+      <div className="wb-seg" aria-label="核验状态">
         {Object.entries(views).map(([id, label]) => (
           <button key={id} aria-pressed={id === view} onClick={() => switchView(id as Card["status"])}>
             {label}

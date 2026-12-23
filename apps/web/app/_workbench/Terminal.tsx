@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { BookOpen, ChartCandlestick, ChartColumn, ChartNoAxesCombined, ClipboardCheck, FlaskConical,
-  History, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Users } from "lucide-react";
+import {
+  BookOpen, ChartCandlestick, ChartColumn, ChartNoAxesCombined, ClipboardCheck, FlaskConical,
+  History, LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Users,
+} from "lucide-react";
 import { Badge, Button, Dialog, Separator, Sheet, Tooltip } from "./ui";
 import type { View } from "./financeTypes";
 import type { Bootstrap } from "./shared";
@@ -74,41 +76,64 @@ export function Terminal({data, dark, toggle, logout, active, navigate, ask}: Pr
       {entries.map(([id, label, Icon]) => {
         const button = <button key={id} aria-label={label} aria-current={active === id ? "page" : undefined}
           onClick={() => {showDrawer(false); navigate(id);}}>
-          <Icon size={18}/>{!compact && label}
+          <Icon size={16} strokeWidth={1.75}/>{!compact && label}
           {!compact && id === "tracking" && !!data?.due_hypothesis_count && <Badge>{data.due_hypothesis_count}</Badge>}
-          {!compact && active === id && <span className="fa-dot"/>}
         </button>;
         return compact ? <Tooltip key={id} label={label}>{button}</Tooltip> : button;
       })}
       <Separator/>
-      <a href="#history" aria-label="历史" onClick={() => showDrawer(false)}><History size={18}/>{!compact && "历史"}</a>
-      <a href="#settings" aria-label="设置与工具" onClick={() => showDrawer(false)}><Settings size={18}/>{!compact && "设置与工具"}</a>
+      <a href="#history" aria-label="历史" aria-current={active === "history" ? "page" : undefined} onClick={() => showDrawer(false)}>
+        <History size={16} strokeWidth={1.75}/>{!compact && "历史"}
+      </a>
+      <a href="#settings" aria-label="设置与工具" aria-current={active === "settings" ? "page" : undefined} onClick={() => showDrawer(false)}>
+        <Settings size={16} strokeWidth={1.75}/>{!compact && "设置与工具"}
+      </a>
     </nav>;
   }
   return <>
+    {data && (
+      <aside className="fa-sidebar" data-compact={collapsed}>
+        <div className="fa-rail-head">
+          {!collapsed && (
+            <a className="wb-brand" href="#new" aria-label="财经Agent 新研究">
+              <ChartNoAxesCombined size={18} strokeWidth={2}/>财经Agent
+            </a>
+          )}
+          <Button variant="ghost" aria-label={collapsed ? "展开导航" : "收起导航"} onClick={() => collapse(!collapsed)}>
+            {collapsed ? <PanelLeftOpen size={16} strokeWidth={1.75}/> : <PanelLeftClose size={16} strokeWidth={1.75}/>}
+          </Button>
+        </div>
+        {nav(collapsed)}
+      </aside>
+    )}
     <header className="wb-header fa-header">
-      {data && <Button className="fa-mobile" aria-label="打开导航" variant="ghost" onClick={() => showDrawer(true)}><Menu/></Button>}
-      <a className="wb-brand" href="#new" aria-label="财经Agent 新研究"><ChartNoAxesCombined size={26}/>财经Agent</a>
-      {data && <Button className="fa-command" aria-label="搜索或提问" onClick={() => showSearch(true)}>
-        <Search size={17}/><span>搜索公司、代码或提问</span><kbd>⌘ / Ctrl K</kbd>
-      </Button>}
+      {data && (
+        <Button className="fa-mobile fa-icon-btn" aria-label="打开导航" variant="ghost" onClick={() => showDrawer(true)}>
+          <Menu size={18} strokeWidth={1.75}/>
+        </Button>
+      )}
+      <a className={`wb-brand${data ? " fa-brand-desktop-hide" : ""}`} href="#new" aria-label="财经Agent 新研究">
+        <ChartNoAxesCombined size={18} strokeWidth={2}/>财经Agent
+      </a>
+      {data && (
+        <Button className="fa-command" aria-label="搜索或提问" onClick={() => showSearch(true)}>
+          <Search size={14} strokeWidth={1.75}/><span>搜索或提问</span><kbd>⌘K</kbd>
+        </Button>
+      )}
       <div id="fa-context"/>
       <div className="row wb-account">
         {data && <a href="#settings">{data.display_name}</a>}
-        <Button variant="ghost" aria-label={dark ? "浅色纸张模式" : "深色模式"} onClick={toggle}>
-          {dark ? <Sun size={19}/> : <Moon size={19}/>}
+        <Button className="fa-icon-btn" variant="ghost" aria-label={dark ? "浅色纸张模式" : "深色模式"} onClick={toggle}>
+          {dark ? <Sun size={16} strokeWidth={1.75}/> : <Moon size={16} strokeWidth={1.75}/>}
         </Button>
+        {data && logout && (
+          <Button className="fa-icon-btn" variant="ghost" aria-label="退出登录" onClick={logout}>
+            <LogOut size={16} strokeWidth={1.75}/>
+          </Button>
+        )}
       </div>
-      {data && logout && <Button variant="ghost" aria-label="退出登录" onClick={logout}><LogOut size={18}/></Button>}
     </header>
     {data && <>
-      <aside className="fa-sidebar" data-compact={collapsed}>
-        <div className="row wb-between">{!collapsed && <strong>财经Agent</strong>}
-          <Button variant="ghost" aria-label={collapsed ? "展开导航" : "收起导航"} onClick={() => collapse(!collapsed)}>
-            {collapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}
-          </Button>
-        </div>{nav(collapsed)}
-      </aside>
       {drawer && <Sheet title="财经Agent" onClose={() => showDrawer(false)}>{nav(false)}</Sheet>}
       {search && <Command ask={ask} close={() => showSearch(false)}/>}
     </>}

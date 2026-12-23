@@ -155,8 +155,9 @@ export function Workbench() {
     open(id);
   }
   const active = study || page === "history" ? view : page === "new" ? "memo" : page;
+  const authed = Boolean(data && !signedOut && phase === "ready");
   return (
-    <div className="wb" data-theme={dark ? "dark" : "light"}>
+    <div className="wb" data-theme={dark ? "dark" : "light"} data-shell={authed}>
       <a
         href="#wb-main"
         className="wb-skip"

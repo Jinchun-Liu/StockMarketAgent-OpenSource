@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, Dialog, type Bootstrap, type Schema } from "./shared";
-import { canSearchWeb, defaultOptions, defaultOptionsFor, defaultScopeFor, depthLabels, isWebScope, layoutLabels, localConflict, message, optionsFrom, sourceLabels, version, webScope,
+import { canSearchWeb, defaultOptions, defaultOptionsFor, defaultScopeFor, depthLabels, isWebScope, localConflict, message, optionsFrom, version, webScope,
   type Method, type Options, type Request, type Template } from "./ComposerModel";
 import { ComposerScope, ComposerTemplates, estimate, methodChoice } from "./ComposerScope";
 import { ComposerReferences, directoryNotice, resolveInput, type Resolution } from "./ComposerReferences";
@@ -231,10 +231,10 @@ function ComposerBody({ bootstrap, initial, seed, onOpen }: Props) {
   const hasAttachment = options.source_policy === "attachments_only";
   const labels = current?.candidates.filter(item => item.kind === "instrument") ?? [];
   return <section className="cq" aria-labelledby="cq-title">
-    <h1 id="cq-title">你想弄清什么？</h1>
+    <h1 id="cq-title">你想研究什么？</h1>
     <fieldset className="cq-input" disabled={busy}>
       <textarea aria-label="研究问题" ref={textarea} rows={3} value={question}
-        placeholder="输入问题、股票代码、行业或公告链接，也可以直接说……"
+        placeholder="输入公司、代码或问题"
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onChange={event => {
@@ -294,40 +294,31 @@ function ComposerBody({ bootstrap, initial, seed, onOpen }: Props) {
       </div>
     </fieldset>
     <fieldset className="cq-plan" disabled={busy}>
-      <div role="group" aria-label="来源范围" className="row">
-        <strong>来源</strong>
+      <div role="group" aria-label="来源范围" className="cq-seg">
         <button aria-pressed={isWebScope(options)} onClick={() => change(webScope)}>官方财报 + 联网资讯</button>
         <button aria-pressed={options.source_policy === "official_disclosures_only"}
           onClick={() => change({ source_policy: "official_disclosures_only", allowed_sources: [] })}>仅官方披露</button>
         <button aria-pressed={hasAttachment}
           onClick={() => change({ source_policy: "attachments_only", allowed_sources: [] })}>仅上传材料</button>
       </div>
-      {isWebScope(options) && <small>{at ? "指定历史截点时，实时搜索可能停用。" :
-        canSearch ? "仅检索本次获准的 SEC 财报和公开资讯。" : <>联网检索需在线模式、网页插件和外发授权。<a href="#settings">查看权限</a></>}</small>}
-      <div role="group" aria-label="深度选择" className="row">
-        <strong>深度</strong>
+      <div role="group" aria-label="深度选择" className="cq-seg">
         {(["quick", "standard", "deep"] as const).map(depth =>
           <button key={depth} aria-pressed={options.depth === depth} onClick={() => change({ depth })}>
             {depthLabels[depth].slice(0, 2)}
           </button>)}
       </div>
     </fieldset>
-    <div className="row cq-meta">
-      <button className="quiet" onClick={() => setPanel("scope")}>{depthLabels[options.depth]} · {layoutLabels[options.output.layout]} · {sourceLabels[options.source_policy]} ▾</button>
-      <small>{estimate(cap || ceiling, bootstrap.mode)} · 上限 {cap || ceiling}</small>
-      <span className="cq-spacer" />
-      <label><input type="checkbox" checked={hasAttachment}
-        onChange={e => change(e.target.checked ? { source_policy: "attachments_only", allowed_sources: [] } : baseScope)} />
-        仅研究所给资料（仅附件）</label>
-    </div>
-    {(template || preset || prefs.required?.length || prefs.excluded?.length || cutoff) ? <div className="row">
+    {isWebScope(options) && (at || !canSearch) && <small className="cq-notice">{at ? "指定历史截点时，实时搜索可能停用。" :
+      <>联网检索需在线模式、网页插件和外发授权。<a href="#settings">查看权限</a></>}</small>}
+    {(template || preset || prefs.required?.length || prefs.excluded?.length || cutoff || cap) ? <div className="row cq-chips">
       {template && <button onClick={() => { setScopeTouched(false); setTemplateId(null); setOptions(baseOptions); }}>{template.name} ×</button>}
-      {preset && <small>{preset.preferred_result} · 建议采用{preset.suggested_methods.join("、")}</small>}
-      {cutoff && <button onClick={() => changeCutoff("")}>{cutoff.replace("T", " ")} 北京时间 ×</button>}
+      {preset && <small>{preset.preferred_result} · {preset.suggested_methods.join("、")}</small>}
+      {cutoff && <button onClick={() => changeCutoff("")}>{cutoff.replace("T", " ")} ×</button>}
+      {cap && <button onClick={() => setCap("")}>{estimate(cap, bootstrap.mode)} ×</button>}
       {[...prefs.required ?? [], ...prefs.excluded ?? []].map(id => <button key={id} onClick={() => change(methodChoice(options, id, "auto"))}>
         {prefs.excluded?.includes(id) ? "禁用" : "必用"} · {methods.find(item => item.method_id === id)?.display_name ?? id} ×
       </button>)}
-      <button className="quiet" onClick={() => setPanel("templates")}>另存为我的模板</button>
+      <button className="quiet" onClick={() => setPanel("templates")}>存为模板</button>
     </div> : null}
     {template?.invalid_reasons?.length ? <p role="alert">模板选项已失效 · {template.invalid_reasons.join("、")}，请调整范围与方法。</p> : null}
     {error && <p role="alert">{error}</p>}
@@ -337,7 +328,7 @@ function ComposerBody({ bootstrap, initial, seed, onOpen }: Props) {
       <button onClick={() => setPanel("templates")}>我的模板</button>
     </div>
     {!query && <button className="quiet cq-example" onClick={() => insert("远川制造今年前三季度利润增长，经营现金净流量为什么减少？")}>
-      试一试 · 远川制造今年前三季度利润增长，经营现金净流量为什么减少？ ↗
+      示例 · 远川制造利润增长但经营现金流减少 ↗
     </button>}
     {panel === "scope" && <ComposerScope {...{ bootstrap, options, change, methods, cutoff, cap }}
       setCutoff={changeCutoff}
